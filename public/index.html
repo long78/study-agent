@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StudyAgent — Nền tảng ôn tập với AI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%235b6cff'/%3E%3Ctext x='50' y='68' font-size='52' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.7/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script>if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ============ Design (tham khảo StudyStream): nen sang, mau mat,
+   card tron goc, pill tab, ring tién do ============ */
+:root{
+  --bg:#f6f7fb; --card:#ffffff; --ink:#171a25; --sub:#6b7185;
+  --line:#e8eaf1; --primary:#5b6cff; --primary-soft:#eef0ff;
+  --teal:#12b8a6; --teal-soft:#e4f8f5; --rose:#ff5d8f; --rose-soft:#ffe9f1;
+  --amber:#ffb24d; --amber-soft:#fff3e2; --violet:#8a6bff; --violet-soft:#f0ecff;
+  --red:#ef4444; --green:#16a34a;
+  --shadow:0 1px 2px rgba(23,26,37,.05),0 10px 30px rgba(23,26,37,.07);
+  --ease:cubic-bezier(.23,1,.32,1); /* ease-out manh (emil) */
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.6 'Be Vietnam Pro',system-ui,sans-serif;min-height:100vh}
+button{font:inherit;cursor:pointer;border:0;transition:transform .15s var(--ease)} /* emil: phan hoi khi bam */
+button:active{transform:scale(.97)}
+input,select,textarea{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;width:100%;outline:none;transition:border-color .15s var(--ease),box-shadow .15s var(--ease)}
+input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+textarea{min-height:120px;resize:vertical}
+label{display:block;font-size:12.5px;font-weight:600;color:var(--sub);margin:0 0 5px}
+
+/* --- Header (Style StudyStream: logo ben trai, nav giua, action ben phai) --- */
+header{position:sticky;top:0;z-index:20;background:rgba(246,247,251,.85);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.hwrap{max-width:1080px;margin:0 auto;display:flex;align-items:center;gap:16px;padding:14px 20px}
+.logo{font-weight:800;font-size:17px}
+.logo b{color:var(--primary)}
+nav{display:flex;gap:4px;margin-left:8px}
+nav a{font-size:13.5px;font-weight:600;color:var(--sub);padding:7px 12px;border-radius:999px;text-decoration:none;transition:color .15s var(--ease),background .15s var(--ease)}
+nav a:hover{color:var(--ink);background:var(--primary-soft)}
+.hspace{flex:1}
+.chip{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;background:var(--card);border:1px solid var(--line);padding:7px 14px;border-radius:999px}
+.chip .star{color:var(--amber)}
+.btn{background:var(--primary);color:#fff;font-weight:700;padding:11px 22px;border-radius:12px;box-shadow:0 2px 0 rgba(23,26,37,.06)}
+.btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line);box-shadow:none}
+.btn.tiny{padding:6px 12px;font-size:12px;border-radius:9px}
+.wrap{max-width:1080px;margin:0 auto;padding:26px 20px 60px}
+.screen{display:none}
+.screen.on{display:block}
+h1.page{font-size:26px;font-weight:800;letter-spacing:-.3px}
+p.page-sub{color:var(--sub);margin:4px 0 20px}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:var(--shadow)}
+.card h3{font-size:15px;font-weight:700;margin-bottom:10px}
+.card .lead{font-size:13px;color:var(--sub)}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px}
+.tag.t-essay{background:var(--violet-soft);color:var(--violet)}
+.tag.t-mcq{background:var(--teal-soft);color:var(--teal)}
+.tag.t-practice{background:var(--amber-soft);color:#c77b1e}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:130px}
+.msg{font-size:13px;min-height:20px;margin-top:8px;font-weight:500}
+.msg.err{color:var(--red)}.msg.ok{color:var(--green)}
+.hide{display:none!important}
+
+/* --- Man hinh dang nhap --- */
+.auth-wrap{max-width:430px;margin:48px auto;background:var(--card);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);padding:28px}
+.auth-wrap h1{font-size:22px;font-weight:800}
+.auth-wrap p{color:var(--sub);font-size:13.5px;margin:4px 0 18px}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px;margin-bottom:16px}
+.seg button{flex:1;padding:9px;border-radius:9px;font-weight:700;font-size:13.5px;color:var(--sub);background:transparent}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+
+/* --- Tab chuan (pill, giua man hinh nhug StudyStream) --- */
+.tabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:10px 0 24px}
+.tab{padding:10px 18px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--sub);font-weight:700;font-size:14px;transition:all .15s var(--ease)}
+.tab:hover{color:var(--ink);transform:translateY(-1px)}
+.tab.on{background:var(--ink);color:#fff;border-color:var(--ink);box-shadow:var(--shadow)}
+
+/* --- Timer (focus room nhug StudyStream) --- */
+.timerbox{position:fixed;right:18px;bottom:18px;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:14px;width:190px}
+.timerbox .t{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.timerbox .l{font-size:11px;font-weight:700;color:var(--sub);text-transform:uppercase;letter-spacing:.6px;margin-bottom:2px}
+.timerbox .b{display:flex;gap:6px;margin-top:10px}
+.timerbox .b button{flex:1}
+
+/* --- Trac nghiem --- */
+.q{border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0;background:var(--bg)}
+.q p{font-weight:600}
+.opt{display:flex;gap:10px;align-items:center;padding:9px 12px;border:1px solid var(--line);border-radius:11px;margin:7px 0;background:var(--card);font-size:14px;transition:border-color .15s var(--ease)}
+.opt.sel{border-color:var(--primary);background:var(--primary-soft)}
+.opt.ok{border-color:var(--green);background:#f0fdf4}
+.opt.bad{border-color:var(--red);background:#fef2f2}
+.opt input{width:auto}
+
+/* --- Mon choi / tien do --- */
+.bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--primary),var(--teal));width:0;border-radius:6px}
+.checkrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.checkrow:last-child{border:0}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}
+.dot.on{background:var(--green)}
+.pill{font-size:11px;font-weight:700;border:1px solid var(--line);padding:3px 10px;border-radius:999px;color:var(--sub)}
+.pill.hot{border-color:var(--red);color:var(--red);background:#fef2f2}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(16px);background:var(--ink);color:#fff;padding:12px 20px;border-radius:14px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;box-shadow:var(--shadow);z-index:50}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<header class="hide" id="hdr">
+  <div class="hwrap">
+    <div class="logo">Study<b>Agent</b></div>
+    <nav>
+      <a href="#" data-t="dash">Môn học</a>
+      <a href="#" data-t="agent">AI Agent</a>
+      <a href="#" data-t="sched">Lịch thi</a>
+      <a href="#" data-t="stages">Màn chơi</a>
+      <a href="#" data-t="prog">Tiến độ</a>
+    </nav>
+    <div class="hspace"></div>
+    <span class="chip"><span class="star">★</span> <span id="hudPts">0</span> điểm</span>
+    <button class="btn ghost tiny" id="btnLogout">Thoát</button>
+  </div>
+</header>
+
+<!-- ===== DANG NHAP / TAO TAI KHOAN ===== -->
+<div class="screen on" id="scrAuth">
+  <div class="auth-wrap">
+    <h1>Chào mừng bạn 👋</h1>
+    <p>Nền tảng ôn tập có AI phân tích bài học, vẽ lộ trình và chấm điểm tiến độ.</p>
+    <div class="seg">
+      <button class="on" id="segLogin">Đăng nhập</button>
+      <button id="segSignup">Tạo tài khoản</button>
+    </div>
+    <div class="hide" id="fName"><label>Họ tên</label><input id="au" placeholder="Ví dụ: Nguyễn Văn A" style="margin-bottom:10px"></div>
+    <label>Email</label><input id="ae" type="email" placeholder="ban@truong.edu.vn" style="margin-bottom:10px">
+    <label>Mật khẩu</label><input id="ap" type="password" placeholder="Tối thiểu 6 ký tự">
+    <div class="msg err" id="authMsg"></div>
+    <button class="btn" id="bAuth" style="width:100%;margin-top:14px">Đăng nhập</button>
+    <p style="font-size:12px;color:var(--sub);margin-top:14px;text-align:center">
+      AI phân tích hoạt động ở chế độ cơ bản. Đặt key Gemini vào file gemini-key.txt (hoặc biến môi trường GEMINI_API_KEY) để dùng AI thật.
+    </p>
+  </div>
+</div>
+
+<!-- ===== MAIN ===== -->
+<div class="screen" id="scrMain">
+  <div class="wrap">
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-s="dash">Môn học</button>
+      <button class="tab" data-s="agent">AI Agent</button>
+      <button class="tab" data-s="sched">Lịch thi</button>
+      <button class="tab" data-s="stages">Màn chơi</button>
+      <button class="tab" data-s="prog">Tiến độ</button>
+    </div>
+
+    <!-- MON HOC -->
+    <div id="s-dash">
+      <h1 class="page">Môn học của bạn</h1>
+      <p class="page-sub">Chọn hình thức thi để AI điều hướng cách phân tích · đặt mục tiêu điểm và ngày thi.</p>
+      <div class="grid g2">
+        <div class="card" style="grid-column:1/-1">
+          <h3>Danh sách môn</h3>
+          <div id="subList"></div>
+        </div>
+        <div class="card">
+          <h3>Thêm môn mới</h3>
+          <div class="row" style="flex-direction:column;gap:10px">
+            <div><label>Tên môn</label><input id="ns" placeholder="Ví dụ: Toán 12"></div>
+            <div class="row">
+              <div><label>Hình thức thi</label>
+                <select id="nf">
+                  <option value="essay">Tự luận</option>
+                  <option value="mcq">Trắc nghiệm</option>
+                  <option value="practice">Thực hành</option>
+                </select></div>
+              <div><label>Mục tiêu điểm (1–10)</label><input id="na" type="number" min="1" max="10" value="8"></div>
+            </div>
+            <div><label>Ngày thi (để đếm ngược)</label><input id="nd" type="date"></div>
+          </div>
+          <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
+            <button class="btn" id="bAddSub">Thêm môn</button>
+            <span class="msg" id="subMsg" style="margin:0"></span>
+          </div>
+        </div>
+      </div>
+      <!-- Hop thoai AI hoi muc tieu (hién khi chua co muc tieu) -->
+      <div class="card hide" id="aimAsk" style="border-color:var(--primary);background:var(--primary-soft)">
+        <h3>🤖 AI hỏi bạn:</h3>
+        <p class="lead" style="margin-bottom:10px">Mục tiêu điểm môn nào? AI sẽ vẽ lộ trình theo đó.</p>
+        <div class="row">
+          <div><label>Môn</label><select id="aimSub"></select></div>
+          <div><label>Điểm mục tiêu</label><input id="aimVal" type="number" min="1" max="10" value="8"></div>
+        </div>
+        <div style="margin-top:12px"><button class="btn tiny" id="bAim">Cất mục tiêu</button></div>
+      </div>
+    </div>
+
+    <!-- AI AGENT -->
+    <div id="s-agent" class="hide">
+      <h1 class="page">AI Agent</h1>
+      <p class="page-sub">Dán nội dung bài học — AI phân tích thành kiến thức cần nắm, câu hỏi, bài tập, lộ trình và mẹo.</p>
+      <div class="card">
+        <div class="row">
+          <div><label>Môn học</label><select id="agSub"></select></div>
+          <div><label>Tên bài học</label><input id="agTitle" placeholder="Ví dụ: Bài 3 — Đạo hàm"></div>
+        </div>
+        <div style="margin-top:12px"><label>Nội dung bài học</label>
+          <textarea id="agContent" placeholder="Dán giáo án, ghi chú bài, hoặc đề bài vào đây…"></textarea></div>
+        <div style="margin-top:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <button class="btn" id="bAnalyze">✨ Phân tích bằng AI</button>
+          <label class="btn tiny ghost" style="cursor:pointer">📄 Tải giáo án<input id="agFile" type="file" accept=".txt,.md,.pdf,.docx" style="display:none"></label>
+          <span class="msg" id="agMsg" style="margin:0"></span>
+        </div>
+      </div>
+      <div id="agResult" class="hide">
+        <div class="grid g2" style="margin-top:16px">
+          <div class="card" style="grid-column:1/-1"><h3>📚 Chia theo chương</h3><div id="agChap"></div></div>
+          <div class="card"><h3>📌 Kiến thức cần nắm</h3><ul id="agKnow" style="padding-left:18px;font-size:14px"></ul></div>
+          <div class="card"><h3>✏️ Bài tập thực hành</h3><ol id="agPrac" style="padding-left:18px;font-size:14px"></ol>
+            <button class="btn tiny ghost" id="bPrac" style="margin-top:12px">Đã hoàn thành (+20đ)</button></div>
+          <div class="card" style="grid-column:1/-1"><h3>🗺️ Lộ trình ôn tập</h2><div id="agRoad"></div></div>
+          <div class="card" style="grid-column:1/-1"><h3>💡 Mẹo từ AI</h3><ul id="agTips" style="padding-left:18px;font-size:14px"></ul></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LICH THI -->
+    <div id="s-sched" class="hide">
+      <h1 class="page">Lịch thi &amp; Nhắc nhở</h1>
+      <p class="page-sub">Các sự kiện sắp tới — ngày thi và mốc ôn tập của bạn.</p>
+      <div class="grid g2">
+        <div class="card">
+          <h3>📅 Sự kiện sắp tới</h3>
+          <div id="schedList"><p class="lead">Chưa có lịch thi nào.</p></div>
+        </div>
+        <div class="card">
+          <h3>Thêm nhắc nhở</h3>
+          <div class="row" style="flex-direction:column;gap:10px">
+            <div><label>Tiêu đề</label><input id="rT" placeholder="Ví dụ: Mở đề Toán"></div>
+            <div class="row">
+              <div><label>Ngày</label><input id="rD" type="date"></div>
+              <div><label>Ghi chú</label><input id="rN" placeholder="Tự chuẩn bị…"></div>
+            </div>
+          </div>
+          <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
+            <button class="btn" id="bAddR">Thêm</button>
+            <span class="msg" id="rMsg" style="margin:0"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAN CHOI -->
+    <div id="s-stages" class="hide">
+      <h1 class="page">Màn chơi</h1>
+      <p class="page-sub">Mỗi bài học là một màn: phân tích → quiz → thực hành. Hoàn đủ 3 phần để thanh chương màn chơi (+50đ thưởng).</p>
+      <div class="grid g2"><div id="stageList" style="grid-column:1/-1"><p class="lead">Chưa có màn chơi nào — tạo bài học ở tab AI Agent.</p></div></div>
+    </div>
+
+    <!-- TIEN DO -->
+    <div id="s-prog" class="hide">
+      <h1 class="page">Tiến độ</h1>
+      <p class="page-sub">Theo dõi điểm số và mức hoàn thành từng bài học.</p>
+      <div class="card" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+          <div><div style="font-size:34px;font-weight:800" id="totPts">0</div>
+            <div style="font-size:12px;color:var(--sub);font-weight:700">TỔNG ĐIỂM</div></div>
+          <div style="flex:1;min-width:220px">
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--sub)">MÀN ĐÃ THANH CHƯƠNG</div>
+            <div class="bar" style="margin-top:6px"><i id="barAll"></i></div>
+            <div style="font-size:12px;color:var(--sub)" id="barNote">Chưa có màn chơi.</div>
+          </div>
+        </div>
+      </div>
+      <div class="card"><h3>Check tiến độ từng bài</h3><div id="progList"><p class="lead">Chưa có dữ liệu.</p></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- Focus timer nho (Pomodoro 25/5 nhug StudyStream focus room) -->
+<div class="timerbox hide" id="timer">
+  <div class="l" id="tLabel">Tập trung</div>
+  <div class="t" id="tTime">25:00</div>
+  <div class="b">
+    <button class="btn tiny" id="tToggle">Bắt đầu</button>
+    <button class="btn ghost tiny" id="tReset">Đặt lại</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= API ================= */
+const token = () => localStorage.getItem('sa_token');
+async function api(path, opts = {}) {
+  const r = await fetch('/api/' + path, {
+    method: opts.method || (opts.body ? 'POST' : 'GET'),
+    headers: { 'Authorization': 'Bearer ' + (token() || ''), 'Content-Type': 'application/json' },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j.data;
+}
+function $(id) { return document.getElementById(id); }
+function v(id) { return $(id).value.trim(); }
+function msg(id, s, ok) { const el = $(id); el.textContent = s || ''; el.className = 'msg ' + (s ? (ok ? 'ok' : 'err') : ''); }
+function toast(s) {
+  const t = $('toast'); t.textContent = s;
+  gsap.killTweensOf(t);
+  gsap.to(t, { autoAlpha: 1, y: 0, duration: .35, ease: 'power2.out' });
+  gsap.to(t, { autoAlpha: 0, y: 16, duration: .3, delay: 2.2, ease: 'power2.in' });
+}
+
+/* ================= DANG NHAP / TAO TAI KHOAN ================= */
+let mode = 'login';
+function setMode(m) {
+  mode = m;
+  $('segLogin').classList.toggle('on', m === 'login');
+  $('segSignup').classList.toggle('on', m === 'signup');
+  $('fName').classList.toggle('hide', m === 'login');
+  $('bAuth').textContent = m === 'login' ? 'Đăng nhập' : 'Tạo tài khoản';
+}
+$('segLogin').onclick = () => setMode('login');
+$('segSignup').onclick = () => setMode('signup');
+$('bAuth').onclick = async () => {
+  const body = mode === 'login'
+    ? { email: v('ae'), password: v('ap') }
+    : { name: v('au'), email: v('ae'), password: v('ap') };
+  try {
+    const d = await api(mode, { body });
+    localStorage.setItem('sa_token', d.token); window._user = d.user;
+    toast(mode === 'signup' ? 'Tạo tài khoản thành công!' : 'Chào mừng trở lại!');
+    enterMain();
+  } catch (e) { msg('authMsg', e.message); }
+};
+$('btnLogout').onclick = async () => {
+  try { await api('logout', {}); } catch {}
+  localStorage.removeItem('sa_token'); location.reload();
+};
+function enterMain() {
+  $('scrAuth').classList.remove('on'); $('scrMain').classList.add('on');
+  $('hdr').classList.remove('hide'); $('timer').classList.remove('hide');
+  $('who')?.textContent; refreshAll();
+}
+
+/* ================= TABS (pill + neu chuyen man, emil: 350ms, khoc thao tac) ================= */
+function showTab(s) {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.s === s));
+  document.querySelectorAll('nav a').forEach(x => x.style.background = x.dataset.t === s ? 'var(--primary-soft)' : '');
+  document.querySelectorAll('[id^="s-"]').forEach(el => el.classList.add('hide'));
+  const sec = $('s-' + s); sec.classList.remove('hide');
+  gsap.fromTo(sec.children, { autoAlpha: 0, y: 12 },
+    { autoAlpha: 1, y: 0, duration: .35, stagger: .05, ease: 'power2.out', immediateRender: false, overwrite: true });
+  if (s === 'sched') loadSchedule();
+  if (s === 'stages') loadStages();
+  if (s === 'prog') loadProgress();
+}
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => showTab(t.dataset.s));
+document.querySelectorAll('nav a').forEach(a => a.onclick = (e) => { e.preventDefault(); showTab(a.dataset.t); });
+
+/* ================= MON HOC ================= */
+async function refreshAll() {
+  const subs = await api('subjects');
+  renderSubjects(subs);
+  $('agSub').innerHTML = subs.map(s => `<option value="${s.id}">${s.name} (${fmtF(s.format)})</option>`).join('')
+    || '<option value="">Chưa có môn — thêm trước</option>';
+  $('aimSub').innerHTML = subs.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+  // Hien hop thoai "AI hoi muc tieu" neu co mon chua co muc tieu
+  const noAim = subs.filter(s => !s.aim_score);
+  $('aimAsk').classList.toggle('hide', !noAim.length);
+  const hud = await api('progress').then(d => d.total).catch(() => 0);
+  $('hudPts').textContent = hud;
+}
+const fmtF = f => ({ essay: 'Tự luận', mcq: 'Trắc nghiệm', practice: 'Thực hành' }[f] || f);
+function renderSubjects(subs) {
+  const el = $('subList');
+  if (!subs.length) { el.innerHTML = '<p class="lead">Chưa có môn học nào.</p>'; return; }
+  el.innerHTML = subs.map(s => `
+    <div class="checkrow" style="border:0;padding:10px 0">
+      <b style="min-width:130px">${s.name}</b>
+      <span class="tag t-${s.format}">${fmtF(s.format)}</span>
+      ${s.aim_score ? `<span class="pill">Mục tiêu ${s.aim_score}/10</span>` : `<span class="pill" style="border-color:var(--primary);color:var(--primary)">Chưa đặt mục tiêu</span>`}
+      ${s.daysToExam != null ? `<span class="pill ${s.daysToExam <= 3 ? 'hot' : ''}">Thi còn ${s.daysToExam} ngày</span>` : ''}
+      <span style="flex:1"></span>
+      <button class="btn ghost tiny" data-del="${s.id}">Xóa</button>
+    </div>`).join('');
+  el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    await api('subjects/' + b.dataset.del, { method: 'DELETE' });
+    refreshAll(); toast('Đã xóa môn.');
+  });
+}
+$('bAddSub').onclick = async () => {
+  try {
+    await api('subjects', { body: { name: v('ns'), format: v('nf'), aimScore: Number(v('na')) || null, examDate: v('nd') || null } });
+    msg('subMsg', 'Đã thêm môn.', true); refreshAll();
+  } catch (e) { msg('subMsg', e.message); }
+};
+$('bAim').onclick = async () => {
+  try {
+    await api('subjects/' + v('aimSub'), { method: 'PUT', body: { aimScore: Number(v('aimVal')) || 8 } });
+    toast('Đã đặt mục tiêu — AI sẽ vẽ lộ trình theo điểm đó.');
+    refreshAll();
+  } catch (e) { toast(e.message); }
+};
+
+/* ================= AI AGENT ================= */
+let agFullText = ''; // toan bo noi dung file da nap — textarea chi de xem, phan tich gui du phan
+$('agContent').addEventListener('input', () => agFullText = '');
+$('agFile').onchange = async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  const m = $('agMsg'); m.className = 'msg';
+  const ext = f.name.split('.').pop().toLowerCase();
+  try {
+    let text = '';
+    if (ext === 'txt' || ext === 'md') text = await f.text();
+    else if (ext === 'pdf' && window.pdfjsLib) {
+      const pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        text += content.items.map(it => it.str).join(' ') + '\n';
+      }
+    }
+    else if (ext === 'docx' && window.mammoth)
+      text = (await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() })).value;
+    else { m.textContent = 'Định dạng chưa hỗ trợ: .txt, .md, .pdf, .docx'; m.className = 'msg err'; return; }
+    if (!text.trim()) { m.textContent = 'Không đọc được nội dung file.'; m.className = 'msg err'; return; }
+    const ta = $('agContent'); ta.value = agFullText = text.trim(); ta.style.height = 'auto';
+    if (!v('agTitle')) $('agTitle').value = f.name.replace(/\.[^.]+$/, '');
+    m.textContent = 'Đã nạp “' + f.name + '” (' + text.length + ' ký tự) — phân tích sẽ dùng TOÀN BỘ nội dung này.';
+    m.className = 'msg ok';
+  } catch (e) { m.textContent = 'Lỗi đọc file: ' + e.message; m.className = 'msg err'; }
+  ev.target.value = '';
+};
+$('bAnalyze').onclick = async () => {
+  const content = agFullText || v('agContent');
+  if (!v('agTitle') || !content) return toast('Thiếu tên bài học hoặc nội dung.');
+  let subId = Number($('agSub').value);
+  if (!subId) {
+    // Sinh vien moi: khong can them mon truoc — tu tao mon co ten la bai hoc
+    const cr = await api('subjects', { body: { name: v('agTitle'), format: 'essay' } });
+    subId = cr.id; await refreshAll();
+    $('agSub').value = String(subId);
+  }
+  const m = $('agMsg'); m.textContent = 'AI đang phân tích…'; m.className = 'msg';
+  let lessonId, data;
+  try {
+    const a = await api('lessons', { body: { subjectId: subId, title: v('agTitle'), content } });
+    lessonId = a.id;
+    data = await api('lessons/' + lessonId + '/analyze', {});
+  } catch (e) { m.textContent = e.message; m.className = 'msg err'; return; }
+  m.textContent = '';
+  renderAnalysis(data, lessonId);
+  $('agResult').classList.remove('hide');
+  gsap.fromTo('#agResult .card', { autoAlpha: 0, y: 14 },
+    { autoAlpha: 1, y: 0, duration: .4, stagger: .07, ease: 'power2.out', immediateRender: false });
+  $('hudPts').textContent = (Number($('hudPts').textContent) || 0) + 10;
+  toast('+10đ: Đã phân tích bài học!');
+  $('bPrac').onclick = async () => {
+    const r = await api('practice/' + lessonId, {});
+    toast(r.bonus ? '★ Thanh chương màn chơi! +50đ thưởng!' : '+20đ: Thực hành!');
+    loadStages(); loadProgress();
+  };
+};
+function renderAnalysis(d, lessonId) {
+  const chs = d.chapters || [];
+  $('agChap').innerHTML = chs.length ? chs.map((c, ci) => `
+    <div style="border-left:3px solid var(--primary);padding:8px 0 8px 14px;margin:10px 0">
+      <b>${ci + 1}. ${c.title}</b>
+      <div style="font-size:13px;color:var(--sub);margin-top:6px"><b>Kiến thức:</b><br>${(c.knowledge || []).map(k => '• ' + k).join('<br>') || '—'}</div>
+      <div style="font-size:13px;color:var(--sub);margin-top:6px"><b>Dạng luyện:</b><br>${(c.drills || []).map(k => '• ' + k).join('<br>') || '—'}</div>
+      <div class="chapQuiz" data-ci="${ci}" style="margin-top:10px"></div>
+    </div>`).join('') : '<p class="lead">—</p>';
+  // index global = cum qua cac chuong, de tra /api/quiz (dm theo mcqs da flatten)
+  let base = 0;
+  document.querySelectorAll('.chapQuiz').forEach((wrap, ci) => {
+    const qs = chs[ci].quiz || [];
+    wrap.innerHTML = qs.length ? '' : '<p style="font-size:13px;color:var(--sub)">Chưa có câu hỏi chương này.</p>';
+    qs.forEach((q, j) => {
+      const i = base + j;
+      const div = document.createElement('div');
+      div.className = 'q';
+      div.innerHTML = `<p style="margin:8px 0 4px">${j + 1}/${qs.length}. ${q.q}</p>` +
+        q.options.map((o, oi) => `
+          <label class="opt" data-oi="${oi}"><input type="radio" name="q${i}" value="${oi}"> <span>${o}</span></label>`).join('') +
+        `<div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+          <button class="btn tiny" data-q="${i}">Gửi đáp án</button><span class="msg" id="qMsg${i}" style="margin:0"></span></div>`;
+      wrap.appendChild(div);
+      div.querySelectorAll('input[type=radio]').forEach(r => r.onchange = () =>
+        div.querySelectorAll('.opt').forEach(o => o.classList.toggle('sel', o.querySelector('input').checked)));
+      div.querySelector('[data-q]').onclick = async () => {
+        const sel = div.querySelector('input[name=q' + i + ']:checked');
+        if (!sel) return toast('Chọn một đáp án trước.');
+        const r = await api('quiz', { body: { lessonId, index: i, choice: Number(sel.value) } });
+        div.querySelectorAll('.opt').forEach(o => {
+          const oi = Number(o.dataset.oi);
+          if (oi === r.answer) o.classList.add('ok');
+          else if (oi === Number(sel.value) && !r.correct) o.classList.add('bad');
+        });
+        msg('qMsg' + i, r.correct ? 'Đúng! +15đ.' : 'Chưa đúng — đáp án đúng đã tô xanh.', r.correct);
+        loadStages(); loadProgress();
+      };
+    });
+    base += qs.length;
+  });
+  $('agKnow').innerHTML = (d.knowledge || []).map(k => `<li>${k}</li>`).join('') || '<li>—</li>';
+  $('agPrac').innerHTML = (d.practice || []).map(p => `<li>${p}</li>`).join('') || '<li>—</li>';
+  $('agTips').innerHTML = (d.tips || []).map(t => `<li>${t}</li>`).join('') || '<li>—</li>';
+  $('agRoad').innerHTML = (d.roadmap || []).map(r => `
+    <div style="margin:10px 0">
+      <b>Bước ${r.phase}: ${r.title}</b> <span class="pill">${r.est || ''}</span>
+      <div style="font-size:13px;color:var(--sub)">${(r.items || []).map(i => '• ' + i).join('<br>')}</div>
+    </div>`).join('') || '<p class="lead">—</p>';
+}
+
+/* ================= LICH THI ================= */
+async function loadSchedule() {
+  const d = await api('schedule');
+  const el = $('schedList');
+  const items = [];
+  d.exams.forEach(s => items.push({ when: s.exam_date, title: 'Thi ' + s.name + (s.aim_score ? ' (mục tiêu ' + s.aim_score + '/10)' : ''), sub: null }));
+  d.reminders.forEach(r => items.push({ when: r.rdate, title: r.title, sub: r.note }));
+  if (!items.length) { el.innerHTML = '<p class="lead">Chưa có lịch thi nào.</p>'; return; }
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  el.innerHTML = items.map(x => {
+    const days = Math.ceil((new Date(x.when) - today) / 86400000);
+    const hot = days >= 0 && days <= 3;
+    return `<div class="checkrow">
+      <span class="dot ${hot ? 'on' : ''}" style="${hot ? 'background:var(--red)' : ''}"></span>
+      <b style="min-width:100px">${x.when}</b>
+      <span style="flex:1">${x.title}${x.sub ? ` — <i style="color:var(--sub)">${x.sub}</i>` : ''}</span>
+      <span class="pill ${hot ? 'hot' : ''}">${days >= 0 ? 'Còn ' + days + ' ngày' : 'Đã qua'}</span>
+    </div>`;
+  }).join('');
+}
+$('bAddR').onclick = async () => {
+  try {
+    await api('schedule/reminder', { body: { title: v('rT'), rdate: v('rD'), note: v('rN') } });
+    msg('rMsg', 'Đã thêm.', true); loadSchedule();
+  } catch (e) { msg('rMsg', e.message); }
+};
+
+/* ================= MAN CHOI ================= */
+async function loadStages() {
+  const d = await api('progress');
+  const el = $('stageList');
+  if (!d.lessons.length) { el.innerHTML = '<p class="lead">Chưa có màn chơi — tạo bài học ở tab AI Agent.</p>'; return; }
+  el.innerHTML = d.lessons.map(l => {
+    const f = l.flags, done = [f.analyze, f.quiz, f.practice].filter(Boolean).length;
+    return `<div class="card" style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <b>${l.title}</b>
+        <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <span class="pill">${l.sname}</span>
+          ${f.stage_complete ? '<span class="pill hot" style="border-color:var(--amber);color:var(--amber);background:var(--amber-soft)">★ Đã thanh chương +50đ</span>' : ''}
+        </span>
+      </div>
+      <div class="bar" style="margin:10px 0"><i style="width:${done / 3 * 100}%"></i></div>
+      <div style="display:flex;gap:16px;font-size:13px;color:var(--sub);flex-wrap:wrap">
+        <span><span class="dot ${f.analyze ? 'on' : ''}"></span> Phân tích</span>
+        <span><span class="dot ${f.quiz ? 'on' : ''}"></span> Quiz</span>
+        <span><span class="dot ${f.practice ? 'on' : ''}"></span> Thực hành</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ================= TIEN DO ================= */
+async function loadProgress() {
+  const d = await api('progress');
+  $('hudPts').textContent = d.total;
+  $('totPts').textContent = d.total;
+  const n = d.lessons.length, done = d.lessons.filter(l => l.flags.stage_complete).length;
+  $('barAll').style.width = (n ? done / n * 100 : 0) + '%';
+  $('barNote').textContent = n ? done + '/' + n + ' màn chơi đã thanh chương' : 'Chưa có màn chơi.';
+  $('progList').innerHTML = d.lessons.length ? d.lessons.map(l => {
+    const f = l.flags;
+    return `<div class="checkrow">
+      <b style="min-width:150px">${l.title}</b><span class="pill">${l.sname}</span>
+      <span style="flex:1;text-align:right;font-size:13px">
+        ${f.analyze ? '✅' : '⬜'} Phân tích&nbsp;&nbsp;${f.quiz ? '✅' : '⬜'} Quiz&nbsp;&nbsp;${f.practice ? '✅' : '⬜'} Thực hành
+        ${f.stage_complete ? ' <b style="color:var(--amber)">★</b>' : ''}
+      </span>
+    </div>`;
+  }).join('') : '<p class="lead">Chưa có dữ liệu tiến độ.</p>';
+}
+
+/* ================= FOCUS TIMER (Pomodoro nho) ================= */
+let tSec = 25 * 60, tOn = false, tId = null;
+function paintT() {
+  $('tTime').textContent = String(Math.floor(tSec / 60)).padStart(2, '0') + ':' + String(tSec % 60).padStart(2, '0');
+  $('tLabel').textContent = tOn ? (tSec > 0 ? 'Đang tập trung' : 'Hơi nghỉ') : 'Sẵn sàng';
+}
+function tick() {
+  if (tSec <= 0) { tOn = false; clearInterval(tId); tSec = 5 * 60; toast('⏰ Hết giờ tập trung — nghỉ 5 phút!'); paintT(); return; }
+  tSec--; paintT();
+}
+$('tToggle').onclick = () => {
+  tOn = !tOn;
+  $('tToggle').textContent = tOn ? 'Tạm dừng' : (tSec === 25 * 60 ? 'Bắt đầu' : 'Tiếp tục');
+  if (tOn) tId = setInterval(tick, 1000); else clearInterval(tId);
+  paintT();
+};
+$('tReset').onclick = () => { tOn = false; clearInterval(tId); tSec = 25 * 60; $('tToggle').textContent = 'Bắt đầu'; paintT(); };
+
+/* ================= INTRO + reduced motion (emil: gsap.matchMedia) ================= */
+const mm = gsap.matchMedia();
+mm.add('(prefers-reduced-motion: no-preference)', () => {
+  gsap.fromTo('.auth-wrap', { autoAlpha: 0, y: 18, scale: .98 },
+    { autoAlpha: 1, y: 0, scale: 1, duration: .5, ease: 'power2.out' }); // emil: khong scale(0)
+});
+mm.add('(prefers-reduced-motion: reduce)', () => {});
+
+/* ================= BOOT ================= */
+(async () => {
+  if (!token()) return;
+  try { const u = await api('me'); window._user = u.user; enterMain(); }
+  catch { /* phiên hết hạn: về màn đăng nhập */ }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+study.db*
+gemini-key.txt
+gemtest.cjs
+server.log
+_*.cjs
+node_modules/
+.playwright-cli/
+graphify-out/cache/
