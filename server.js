@@ -99,7 +99,7 @@ function localAnalysis(lesson, subject) {
         items: ['Ôn tập toàn bộ bài học', strong ? 'Làm đề thi thử đúng thời gian thi' : 'Làm đề mẫu lấy điểm cơ bản'],
         est: 'đến ngày thi' },
     ],
-    tips: ['Chưa kết nối GEMINI_API_KEY: phân tích đang ở mức cơ bản (nắm từ khóa). Thêm API key vào file gemini-key.txt hoặc biến môi trường để AI tạo câu hỏi + lộ trình chi tiết.'],
+    tips: ['Chưa cấu hình AI provider (GROQ_API_KEY / OPENROUTER_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY): phân tích đang ở mức cơ bản (nắm từ khóa). Hãy thêm biến môi trường trên Vercel (khuyến nghị GROQ_API_KEY miễn phí, rất nhanh) để AI tạo câu hỏi + lộ trình chi tiết.'],
   };
 }
 
@@ -114,14 +114,18 @@ async function buildPrompt(subject, lesson) {
     `\n\n--- BÀI HỌC: “${lesson.title}” (môn ${subject.name || '?'}) ---\n${lesson.content}`;
 }
 
+function envKey(name) {
+  return (process.env[name] || '').trim() || null;
+}
 function geminiKey() {
-  if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY;
+  const k = envKey('GEMINI_API_KEY');
+  if (k) return k;
   try { return fs.readFileSync(path.join(__dirname, 'gemini-key.txt'), 'utf8').trim() || null; } catch { return null; }
 }
 async function analyzeWithGemini(subject, lesson) {
   const key = geminiKey();
-  if (!key) return localAnalysis(lesson, subject);
-  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  if (!key) throw new Error('No GEMINI_API_KEY');
+  const model = envKey('GEMINI_MODEL') || 'gemini-2.5-flash';
   const prompt = await buildPrompt(subject, lesson);
   const body = JSON.stringify({
       systemInstruction: { parts: [{ text: 'Bạn là máy phân tích bài học. Luôn trả về đúng một JSON hợp lệ, không kèm văn bản khác.' }] },
@@ -145,45 +149,139 @@ async function analyzeWithGemini(subject, lesson) {
     if (!m) throw new Error('AI trả về không phải JSON: ' + raw.slice(0, 200));
     out = JSON.parse(m[0]);
   }
-  out.chapters = (Array.isArray(out.chapters) ? out.chapters : []).map(c => ({
-      title: String(c.title || ''),
-      knowledge: Array.isArray(c.knowledge) ? c.knowledge : [],
-      drills: Array.isArray(c.drills) ? c.drills : [],
-      quiz: (Array.isArray(c.quiz) ? c.quiz : []).map(q => ({
-        q: String(q.q || ''), options: Array.isArray(q.options) ? q.options : [],
-        answer: Number(q.answer) || 0,
-      })),
-    }));
-  // quiz cua tung chuong duoc lam vao mcqs de endpoint /api/quiz va points van chay duoc
-  out.mcqs = out.chapters.flatMap(c => c.quiz);
-  out.knowledge = Array.isArray(out.knowledge) ? out.knowledge : [];
-  out.practice = Array.isArray(out.practice) ? out.practice : [];
-  out.roadmap = Array.isArray(out.roadmap) ? out.roadmap : [];
-  out.tips = Array.isArray(out.tips) ? out.tips : [];
   out.engine = 'gemini';
-  return out;
+  return normalizeAnalysis(out);
 }
 
 async function analyzeWithClaude(subject, lesson) {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return localAnalysis(lesson, subject);
+  const key = envKey('ANTHROPIC_API_KEY');
+  if (!key) throw new Error('No ANTHROPIC_API_KEY');
+  const model = envKey('ANTHROPIC_MODEL') || 'claude-3-5-sonnet-latest';
   const prompt = await buildPrompt(subject, lesson);
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({
-      model: 'claude-sonnet-5-5',
+      model,
       max_tokens: 4000,
       system: 'Bạn là máy phân tích bài học. Luôn trả về đúng một JSON hợp lệ, không kèm văn bản khác.',
       messages: [{ role: 'user', content: prompt }],
     }),
   });
+  if (!res.ok) throw new Error('Claude HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
   const data = await res.json();
   const raw = (data.content && data.content[0] && data.content[0].text) || '';
   const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error('AI trả về không phải JSON: ' + raw.slice(0, 200));
+  if (!m) throw new Error('Claude trả về không phải JSON: ' + raw.slice(0, 200));
   const out = JSON.parse(m[0]);
   out.engine = 'claude';
+  return normalizeAnalysis(out);
+}
+
+// --- Groq (free tier, rất nhanh) ---
+async function analyzeWithGroq(subject, lesson) {
+  const key = envKey('GROQ_API_KEY');
+  if (!key) throw new Error('No GROQ_API_KEY');
+  const model = envKey('GROQ_MODEL') || 'llama-3.3-70b-versatile';
+  const prompt = await buildPrompt(subject, lesson);
+  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: 'Bạn là máy phân tích bài học. Luôn trả về đúng một JSON hợp lệ, không kèm văn bản khác.' },
+        { role: 'user', content: prompt },
+      ],
+      response_format: { type: 'json_object' },
+      temperature: 0.3,
+      max_tokens: 4000,
+    }),
+  });
+  if (!res.ok) throw new Error('Groq HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
+  const data = await res.json();
+  const raw = data.choices?.[0]?.message?.content || '';
+  const m = raw.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('Groq trả về không phải JSON: ' + raw.slice(0, 200));
+  const out = JSON.parse(m[0]);
+  out.engine = 'groq';
+  return normalizeAnalysis(out);
+}
+
+// --- Ollama (local, free hoàn toàn) ---
+async function analyzeWithOllama(subject, lesson) {
+  const base = envKey('OLLAMA_BASE');
+  if (!base) throw new Error('No OLLAMA_BASE');
+  const model = envKey('OLLAMA_MODEL') || 'qwen2.5:7b';
+  const prompt = await buildPrompt(subject, lesson);
+  const res = await fetch(`${base.replace(/\/$/, '')}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, prompt, format: 'json', stream: false, options: { temperature: 0.3, num_predict: 4000 } }),
+  });
+  if (!res.ok) throw new Error('Ollama HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
+  const data = await res.json();
+  const raw = data.response || '';
+  const m = raw.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('Ollama trả về không phải JSON: ' + raw.slice(0, 200));
+  const out = JSON.parse(m[0]);
+  out.engine = 'ollama';
+  return normalizeAnalysis(out);
+}
+
+// --- OpenRouter (nhiều model, free tier) ---
+async function analyzeWithOpenRouter(subject, lesson) {
+  const key = envKey('OPENROUTER_API_KEY');
+  if (!key) throw new Error('No OPENROUTER_API_KEY');
+  const model = envKey('OPENROUTER_MODEL') || 'meta-llama/llama-3.3-70b-instruct:free';
+  const prompt = await buildPrompt(subject, lesson);
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${key}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': envKey('VERCEL_URL')
+        ? 'https://' + envKey('VERCEL_URL')
+        : (envKey('RENDER_EXTERNAL_URL') || 'http://localhost:3000'),
+      'X-Title': 'Study-Agent',
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: 'Bạn là máy phân tích bài học. Luôn trả về đúng một JSON hợp lệ, không kèm văn bản khác.' },
+        { role: 'user', content: prompt },
+      ],
+      response_format: { type: 'json_object' },
+      temperature: 0.3,
+      max_tokens: 4000,
+    }),
+  });
+  if (!res.ok) throw new Error('OpenRouter HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
+  const data = await res.json();
+  const raw = data.choices?.[0]?.message?.content || '';
+  const m = raw.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('OpenRouter trả về không phải JSON: ' + raw.slice(0, 200));
+  const out = JSON.parse(m[0]);
+  out.engine = 'openrouter';
+  return normalizeAnalysis(out);
+}
+
+// Chuẩn hóa output từ các provider (chapters, mcqs, knowledge, practice, roadmap, tips)
+function normalizeAnalysis(out) {
+  out.chapters = (Array.isArray(out.chapters) ? out.chapters : []).map(c => ({
+    title: String(c.title || ''),
+    knowledge: Array.isArray(c.knowledge) ? c.knowledge : [],
+    drills: Array.isArray(c.drills) ? c.drills : [],
+    quiz: (Array.isArray(c.quiz) ? c.quiz : []).map(q => ({
+      q: String(q.q || ''), options: Array.isArray(q.options) ? q.options : [],
+      answer: Number(q.answer) || 0,
+    })),
+  }));
+  out.mcqs = out.chapters.flatMap(c => c.quiz);
+  out.knowledge = Array.isArray(out.knowledge) ? out.knowledge : [];
+  out.practice = Array.isArray(out.practice) ? out.practice : [];
+  out.roadmap = Array.isArray(out.roadmap) ? out.roadmap : [];
+  out.tips = Array.isArray(out.tips) ? out.tips : [];
   return out;
 }
 
@@ -199,8 +297,8 @@ async function grantPoints(userId, lessonId, type) {
   if (!amt) return { ok: false, error: 'loại điểm không hợp lệ' };
   await db.run('INSERT INTO points (user_id, lesson_id, amount, reason) VALUES (?,?,?,?)',
     [userId, lessonId, amt, type]);
-  const have = async (t) => ((await db.get('SELECT COUNT(*) n FROM points WHERE user_id=? AND lesson_id=? AND reason=?',
-    [userId, lessonId, t])).n > 0);
+  const have = async (t) => (Number((await db.get('SELECT COUNT(*) n FROM points WHERE user_id=? AND lesson_id=? AND reason=?',
+    [userId, lessonId, t])).n) > 0);
   if (await have('analyze') && await have('quiz') && await have('practice') &&
       !(await have('stage_complete'))) {
     await db.run('INSERT INTO points (user_id, lesson_id, amount, reason) VALUES (?,?,50,?)',
@@ -210,11 +308,11 @@ async function grantPoints(userId, lessonId, type) {
   return { ok: true, amount: amt, bonus: false };
 }
 async function totalPoints(userId) {
-  return (await db.get('SELECT COALESCE(SUM(amount),0) s FROM points WHERE user_id=?', [userId])).s;
+  return Number((await db.get('SELECT COALESCE(SUM(amount),0) s FROM points WHERE user_id=?', [userId])).s);
 }
 async function lessonFlags(userId, lessonId) {
-  const has = async (t) => ((await db.get('SELECT COUNT(*) n FROM points WHERE user_id=? AND lesson_id=? AND reason=?',
-    [userId, lessonId, t])).n > 0);
+  const has = async (t) => (Number((await db.get('SELECT COUNT(*) n FROM points WHERE user_id=? AND lesson_id=? AND reason=?',
+    [userId, lessonId, t])).n) > 0);
   return { analyze: await has('analyze'), quiz: await has('quiz'), practice: await has('practice'), stage_complete: await has('stage_complete') };
 }
 
@@ -287,15 +385,35 @@ const api = {
     if (!lesson) return { ok: false, status: 404, error: 'Không tìm thấy bài học.' };
     const subject = { name: lesson.sname, aim_score: lesson.aim_score, format: lesson.format, exam_date: lesson.exam_date };
     let data;
-    try {
-      // Uu tien: Gemini (key tu bien moi hoac file gemini-key.txt) > Claude > nen local
-      data = geminiKey()
-        ? await analyzeWithGemini(subject, lesson)
-        : await analyzeWithClaude(subject, lesson);
-    } catch (e) {
-      // AI that loi -> tra ve nen local de bai hoc van dung duoc
+    // Chỉ thử các provider thực sự đã cấu hình key/URL.
+    // Thứ tự ưu tiên: Groq (free, nhanh) → Ollama (local) → OpenRouter (free tier) → Claude → Gemini → Local
+    const providers = [];
+    if (envKey('GROQ_API_KEY')) providers.push({ name: 'Groq', fn: () => analyzeWithGroq(subject, lesson) });
+    if (envKey('OLLAMA_BASE')) providers.push({ name: 'Ollama', fn: () => analyzeWithOllama(subject, lesson) });
+    if (envKey('OPENROUTER_API_KEY')) providers.push({ name: 'OpenRouter', fn: () => analyzeWithOpenRouter(subject, lesson) });
+    if (envKey('ANTHROPIC_API_KEY')) providers.push({ name: 'Claude', fn: () => analyzeWithClaude(subject, lesson) });
+    if (geminiKey()) providers.push({ name: 'Gemini', fn: () => analyzeWithGemini(subject, lesson) });
+
+    const errors = [];
+    for (const p of providers) {
+      try {
+        data = await p.fn();
+        break;
+      } catch (e) {
+        console.log(`[FALLBACK][${p.name}]`, e.message);
+        errors.push(`${p.name}: ${e.message}`);
+      }
+    }
+    if (!data) {
       data = localAnalysis(lesson, subject);
-      data.tips = (data.tips || []).concat(['Lỗi gọi AI (' + e.message + ') — đang dùng nền local tạm thời. Kiểm tra API key / mạng.']);
+      if (errors.length) {
+        const joined = errors.join(' | ');
+        const tips = ['Lỗi gọi AI (' + joined + ') — đang dùng nền local tạm thời.'];
+        if (/User location is not supported/i.test(joined)) {
+          tips.push('Server đang ở vùng không được Google Gemini API hỗ trợ. Cách khắc phục nhanh: thêm GROQ_API_KEY (miễn phí tại console.groq.com/keys) hoặc OPENROUTER_API_KEY vào Environment Variables, hoặc chọn region US (như iad1 trên Vercel).');
+        }
+        data.tips = tips;
+      }
     }
     await db.run('INSERT INTO analyses (user_id, lesson_id, engine, data) VALUES (?,?,?,?)',
       [user.id, lesson.id, data.engine || 'local', JSON.stringify(data)]);
@@ -352,31 +470,57 @@ const api = {
   },
 };
 
-// ---------------- HTTP ----------------
-const server = http.createServer(async (req, res) => {
+// ---------------- HTTP (chay ca local Node.js lan Vercel Serverless) ----------------
+async function readJsonBody(req) {
+  if (req.body !== undefined && req.body !== null) {
+    if (typeof req.body === 'object' && !Buffer.isBuffer(req.body)) return req.body;
+    try { return JSON.parse(String(req.body || '{}')); } catch { return {}; }
+  }
+  let raw = '';
+  for await (const ch of req) raw += ch;
+  try { return JSON.parse(raw || '{}'); } catch { return {}; }
+}
+
+async function handler(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   const url = new URL(req.url, 'http://localhost');
 
+  // Ho tro rewrite tu vercel.json: /api/(.*) -> /api/index.js?__path=$1
+  let pathname = url.pathname;
+  if ((pathname === '/api' || pathname === '/api/index.js') && url.searchParams.has('__path')) {
+    pathname = '/api/' + url.searchParams.get('__path').replace(/^\/+/, '');
+  }
+
   // --- API ---
-  if (url.pathname.startsWith('/api/')) {
+  if (pathname.startsWith('/api/')) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    try {
+      await db.ensureReady();
+    } catch (e) {
+      res.writeHead(500);
+      return res.end(JSON.stringify({ ok: false, status: 500, error: 'Lỗi kết nối CSDL: ' + e.message }));
+    }
+
     let body = {};
     if (req.method === 'POST' || req.method === 'PUT') {
-      let raw = '';
-      for await (const ch of req) raw += ch;
-      try { body = JSON.parse(raw || '{}'); } catch { /* gi nguyen */ }
+      body = await readJsonBody(req);
     }
     // Map duong dan -> hanh dong:
     //   /api/signup, /api/login, /api/me, /api/logout
-    //   /api/subjects (GET danh sach, POST them)  /api/subjects/:id (DELETE)
+    //   /api/subjects (GET danh sach, POST them)  /api/subjects/:id (DELETE/PUT)
     //   /api/lessons (POST them)  /api/lessons/:id/analyze (POST)  /api/lessons/:id/analysis (GET)
     //   /api/quiz (POST)  /api/practice/:id (POST)  /api/progress (GET)
     //   /api/schedule (GET)  /api/schedule/reminder (POST)
-    const p = url.pathname.replace('/api/', '').split('/').filter(Boolean);
+    const p = pathname.replace('/api/', '').split('/').filter(Boolean);
     const noAuth = new Set(['signup', 'login']);
     let user = null;
     if (!noAuth.has(p[0])) {
-      user = await requireAuth(req);
+      try {
+        user = await requireAuth(req);
+      } catch (e) {
+        res.writeHead(500);
+        return res.end(JSON.stringify({ ok: false, status: 500, error: 'Lỗi xác thực: ' + e.message }));
+      }
       if (!user) {
         res.writeHead(401);
         return res.end(JSON.stringify({ ok: false, status: 401, error: 'Chưa đăng nhập hoặc phiên đăng nhập đã hết hạn.' }));
@@ -399,7 +543,7 @@ const server = http.createServer(async (req, res) => {
       'schedule': (req, user, body) => p.length === 1 ? api.listReminders(req, user) : api.addReminder(req, user, body),
     };
     let fn = handlers[p[0]];
-    if (!fn) { res.writeHead(404); return res.end(JSON.stringify({ ok: false, status: 404, error: 'API không tồn tại: ' + url.pathname })); }
+    if (!fn) { res.writeHead(404); return res.end(JSON.stringify({ ok: false, status: 404, error: 'API không tồn tại: ' + pathname })); }
     try {
       const out = await fn(req, user, body, p.length > 1 ? Number(p[1]) : null);
       if (!out) { res.writeHead(404); return res.end(JSON.stringify({ ok: false, status: 404, error: 'API không tồn tại' })); }
@@ -412,19 +556,30 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // --- File tung ---
-  let file = url.pathname === '/' ? '/index.html' : url.pathname;
+  // --- File tung (cho local dev; tren Vercel folder public/ duoc phuc vu qua CDN) ---
+  let file = pathname === '/' ? '/index.html' : pathname;
   if (!file.match(/\.(html|js|css|png|svg)$/)) { res.writeHead(404); return res.end('Không tìm thấy'); }
   const full = path.join(PUB, path.normalize(file).replace(/^([.][.][\/\\])+/, ''));
   if (!full.startsWith(PUB) || !fs.existsSync(full)) { res.writeHead(404); return res.end('404'); }
   res.setHeader('Content-Type', PUBLIC_TYPES[path.extname(full)] || 'application/octet-stream');
   res.end(fs.readFileSync(full));
-});
+}
 
-db.ready.then(() => server.listen(PORT, () => {
-  console.log('Study-Agent chạy tại http://localhost:' + PORT + ' — nền AI: ' +
-    (geminiKey() ? 'Gemini (' + (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite') + ')'
-     : process.env.ANTHROPIC_API_KEY ? 'Claude (claude-sonnet-5-5)'
-     : 'cơ bản local (đặt key Gemini vào gemini-key.txt để dùng AI thật)') +
-    (db.isPg ? ' — DB: Postgres (Render)' : ' — DB: SQLite local'));
-}));
+module.exports = handler;
+
+if (require.main === module) {
+  const server = http.createServer(handler);
+  db.ensureReady().then(() => server.listen(PORT, () => {
+    const active = envKey('GROQ_API_KEY') ? 'Groq'
+      : envKey('OLLAMA_BASE') ? 'Ollama'
+      : envKey('OPENROUTER_API_KEY') ? 'OpenRouter'
+      : envKey('ANTHROPIC_API_KEY') ? 'Claude'
+      : geminiKey() ? 'Gemini'
+      : 'Local';
+    console.log('Study-Agent chạy tại http://localhost:' + PORT + ' — nền AI: ' + active +
+      (db.isPg ? ' — DB: Postgres (Neon/Cloud)' : ' — DB: SQLite local'));
+  })).catch((e) => {
+    console.error('Khong khoi dong duoc server:', e.message);
+    process.exit(1);
+  });
+}

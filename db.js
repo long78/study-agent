@@ -1,22 +1,32 @@
-// Adaptor CSDL: tu dung Postgres (khi co DATABASE_URL) hoac node:sqlite (local)
-const { DatabaseSync } = require('node:sqlite');
-const path = require('path');
+// Adaptor CSDL: tu dung Postgres (Neon / Render khi co DATABASE_URL hoac POSTGRES_URL) hoac node:sqlite (local)
+const path = require('node:path');
 
-const DB_PATH = path.join(__dirname, 'study.db');
-const isPg = !!process.env.DATABASE_URL;
+const DB_URL = (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
+const isPg = !!DB_URL;
 
-let db, ready;
+let sqliteDb = null;
+let pool = null;
+let initPromise = null;
+
 if (!isPg) {
-  db = new DatabaseSync(DB_PATH);
-  initSqlite(db);
-  ready = Promise.resolve();
+  if (!process.env.VERCEL) {
+    const { DatabaseSync } = require('node:sqlite');
+    const DB_PATH = path.join(__dirname, 'study.db');
+    sqliteDb = new DatabaseSync(DB_PATH);
+    initSqlite(sqliteDb);
+  }
 } else {
-  // Postgres: du lieu luu ben ngoai (Render Postgres) — app ngu/deploy khong mat du lieu
-  const { Client } = require('pg');
-  db = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
-  ready = db.connect().then(() => initPg(db)).catch(e => {
-    console.error('Loi ket noi Postgres:', e.message);
-    process.exit(1);
+  // Postgres Pool: tu dong reconnect khi Neon auto-suspend/wake-up va an toan voi Vercel Serverless
+  const { Pool } = require('pg');
+  pool = new Pool({
+    connectionString: DB_URL,
+    ssl: { rejectUnauthorized: false },
+    max: 5,
+    idleTimeoutMillis: 10000,
+    connectionTimeoutMillis: 10000,
+  });
+  pool.on('error', (err) => {
+    console.error('Postgres pool error:', err.message);
   });
 }
 
@@ -72,53 +82,75 @@ async function initPg(client) {
   `);
 }
 
+function ensureReady() {
+  if (!isPg) {
+    if (process.env.VERCEL) {
+      return Promise.reject(new Error('Chưa cấu hình DATABASE_URL (hoặc POSTGRES_URL) từ Neon trên Vercel. Vào Vercel → Settings → Environment Variables để thêm rồi Redeploy.'));
+    }
+    return Promise.resolve();
+  }
+  if (!initPromise) {
+    initPromise = initPg(pool).catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
+function toPgSql(sql) {
+  let idx = 1;
+  return sql.replace(/\?/g, () => '$' + (idx++));
+}
+
 // Interface thong nhat
 module.exports = {
   isPg,
-  ready,
+  ensureReady,
+  get ready() {
+    return ensureReady();
+  },
   async query(sql, params = []) {
+    await ensureReady();
     if (!isPg) {
-      const stmt = db.prepare(sql);
+      const stmt = sqliteDb.prepare(sql);
       if (sql.trim().toUpperCase().startsWith('SELECT')) return stmt.all(...params);
       const res = stmt.run(...params);
       return { lastInsertRowid: res.lastInsertRowid, changes: res.changes };
     }
-    let idx = 1;
-    const pgSql = sql.replace(/\?/g, () => '$' + (idx++));
-    const r = await db.query(pgSql, params);
+    const r = await pool.query(toPgSql(sql), params);
     if (sql.trim().toUpperCase().startsWith('INSERT') && sql.toLowerCase().includes('returning id')) {
       return { lastInsertRowid: r.rows[0]?.id, changes: r.rowCount };
     }
     return { rows: r.rows, changes: r.rowCount };
   },
   async get(sql, params = []) {
-    if (!isPg) return db.prepare(sql).get(...params);
-    let idx = 1;
-    const pgSql = sql.replace(/\?/g, () => '$' + (idx++));
-    const r = await db.query(pgSql, params);
+    await ensureReady();
+    if (!isPg) return sqliteDb.prepare(sql).get(...params);
+    const r = await pool.query(toPgSql(sql), params);
     return r.rows[0] || null;
   },
   async all(sql, params = []) {
-    if (!isPg) return db.prepare(sql).all(...params);
-    let idx = 1;
-    const pgSql = sql.replace(/\?/g, () => '$' + (idx++));
-    const r = await db.query(pgSql, params);
+    await ensureReady();
+    if (!isPg) return sqliteDb.prepare(sql).all(...params);
+    const r = await pool.query(toPgSql(sql), params);
     return r.rows;
   },
   async run(sql, params = []) {
-    if (!isPg) return db.prepare(sql).run(...params);
-    let idx = 1;
-    let pgSql = sql.replace(/\?/g, () => '$' + (idx++));
+    await ensureReady();
+    if (!isPg) return sqliteDb.prepare(sql).run(...params);
+    let pgSql = toPgSql(sql);
     // Chi them RETURNING id neu bang co cot id (sessions thi khong co — PK la token)
     const tbl = (pgSql.match(/^\s*INSERT INTO (\w+)/i) || [])[1] || '';
     if (['users', 'subjects', 'lessons', 'analyses', 'points', 'reminders'].includes(tbl.toLowerCase())
         && !pgSql.toLowerCase().includes('returning'))
       pgSql += ' RETURNING id';
-    const r = await db.query(pgSql, params);
+    const r = await pool.query(pgSql, params);
     return { lastInsertRowid: r.rows[0]?.id, changes: r.rowCount };
   },
-  exec(sql) {
-    if (!isPg) db.exec(sql);
-    else db.query(sql);
-  }
+  async exec(sql) {
+    await ensureReady();
+    if (!isPg) sqliteDb.exec(sql);
+    else await pool.query(sql);
+  },
 };
