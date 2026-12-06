@@ -125,7 +125,7 @@ function geminiKey() {
 async function analyzeWithGemini(subject, lesson) {
   const key = geminiKey();
   if (!key) throw new Error('No GEMINI_API_KEY');
-  const model = envKey('GEMINI_MODEL') || 'gemini-2.5-flash';
+  const model = envKey('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
   const prompt = await buildPrompt(subject, lesson);
   const body = JSON.stringify({
       systemInstruction: { parts: [{ text: 'Bạn là máy phân tích bài học. Luôn trả về đúng một JSON hợp lệ, không kèm văn bản khác.' }] },
