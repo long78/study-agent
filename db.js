@@ -109,9 +109,11 @@ module.exports = {
     if (!isPg) return db.prepare(sql).run(...params);
     let idx = 1;
     let pgSql = sql.replace(/\?/g, () => '$' + (idx++));
-    if (pgSql.trim().toUpperCase().startsWith('INSERT') && !pgSql.toLowerCase().includes('returning')) {
+    // Chi them RETURNING id neu bang co cot id (sessions thi khong co — PK la token)
+    const tbl = (pgSql.match(/^\s*INSERT INTO (\w+)/i) || [])[1] || '';
+    if (['users', 'subjects', 'lessons', 'analyses', 'points', 'reminders'].includes(tbl.toLowerCase())
+        && !pgSql.toLowerCase().includes('returning'))
       pgSql += ' RETURNING id';
-    }
     const r = await db.query(pgSql, params);
     return { lastInsertRowid: r.rows[0]?.id, changes: r.rowCount };
   },
