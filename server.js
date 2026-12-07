@@ -217,13 +217,124 @@ function fitContentForLimit(content, maxChars) {
 
 async function buildPrompt(subject, lesson) {
   return `Bạn là gia sư ôn thi. Hãy đọc và phân tích TOÀN BỘ nội dung bài học bên dưới, không bỏ sót phần nào, để học sinh đạt mục tiêu ${subject.aim_score || 8}/10, hình thức thi “${subject.format}”, ngày thi ${subject.exam_date || 'chưa rõ'}.` +
-    ` Trả về CHÍNH XÁC một JSON có các trường: ` +
-    `(1) chapters: mảng chia ĐỦ nội dung toàn bài thành 3-8 chương/đoạn theo đúng tiêu đề (bài, chương, mục...) hoặc chủ đề trong bài; mỗi chương là {title (tên chương), knowledge (mảng 3-8 chuỗi, kiến thức trọng tâm của RIÊNG chương đó), drills (mảng 2-3 chuỗi, dạng bài tập nên luyện của RIÊNG chương đó, nêu cụ thể kiểu bài như “Tìm GTNN-GTLN của f(x)=…”), quiz (mảng 5-10 câu {q, options (mảng 4 chuỗi), answer (số 0-3 là chỉ số đáp án đúng)}, câu bám sát nội dung chương đó, trộn các độ khó dễ-vừa-khó và không lặp ý), subLessons (mảng 1-4 bài học nhỏ của RIÊNG chương đó — chương ngắn chỉ cần 1 bài, chương dài nhiều mục thì tách 2-4 bài; mỗi bài là {title (tên bài, vd "Bài 1: ..."), summary (mảng 2-4 ý kiến thức cốt lõi của bài), drill (1 yêu cầu thực hành ngắn cho bài), quizIndices (mảng chỉ số 0-based trỏ vào mảng quiz của chương thuộc bài này)})}; ` +
-    `(2) knowledge: mảng 5-8 chuỗi, kiến thức quan trọng nhất của cả bài (chọn từ các chương); ` +
+    ` Trả về CHÍNH XÁC một JSON gọn sạch (không lặp lại văn bản thừa) có các trường: ` +
+    `(1) chapters: mảng chia ĐỦ nội dung toàn bài thành 3-7 chương/đoạn theo đúng tiêu đề (bài, chương, mục...) hoặc chủ đề trong bài; mỗi chương là {title (tên chương), knowledge (mảng 3-6 chuỗi súc tích, kiến thức trọng tâm của RIÊNG chương đó), drills (mảng 2-3 chuỗi ngắn, dạng bài tập nên luyện của RIÊNG chương đó), quiz (mảng 4-6 câu {q, options (mảng 4 chuỗi ngắn), answer (số 0-3)}, bám sát chương đó, trộn độ khó dễ-vừa-khó), subLessons (mảng 1-3 bài học nhỏ của chương đó — chương ngắn chỉ cần 1 bài, chương dài thì tách 2-3 bài; mỗi bài CHỈ gồm {title (vd "Bài 1: ..."), kIdx (mảng chỉ số 0-based trỏ vào knowledge), dIdx (số chỉ số 0-based trỏ vào drills), qIdx (mảng chỉ số 0-based trỏ vào quiz)} — KHÔNG viết lại nội dung đã có trong knowledge/drills)}; ` +
+    `(2) knowledge: mảng 4-6 chuỗi, kiến thức quan trọng nhất của cả bài; ` +
     `(3) practice: mảng 3 chuỗi nhiệm vụ thực hành; ` +
-    `(4) roadmap: mảng 3-5 bước, mỗi bước {phase (số), title, items (mảng chuỗi), est (ước lượng thời gian)}, có cân nhắc mục tiêu điểm và ngày thi; ` +
+    `(4) roadmap: mảng 3-4 bước, mỗi bước {phase (số), title, items (mảng 2-3 chuỗi ngắn), est (ước lượng thời gian)}; ` +
     `(5) tips: 2-3 lời khuyên ngắn. KHÔNG kèm văn bản nào ngoài JSON.` +
     `\n\n--- BÀI HỌC: “${lesson.title}” (môn ${subject.name || '?'}) ---\n${lesson.content}`;
+}
+
+// ---------------- Phan tich & tu sua JSON tu AI (chong loi cat cut / ky tu la) ----------------
+function sanitizeJsonText(str) {
+  let out = '';
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (inStr) {
+      if (esc) {
+        out += ch;
+        esc = false;
+      } else if (ch === '\\') {
+        out += ch;
+        esc = true;
+      } else if (ch === '"') {
+        out += ch;
+        inStr = false;
+      } else if (ch === '\n') {
+        out += '\\n';
+      } else if (ch === '\r') {
+        // skip CR inside string
+      } else if (ch === '\t') {
+        out += '\\t';
+      } else {
+        out += ch;
+      }
+    } else {
+      if (ch === '"') inStr = true;
+      out += ch;
+    }
+  }
+  // Loai bo dau phay thua truoc ] hoac }
+  return out.replace(/,\s*([}\]])/g, '$1');
+}
+
+function repairTruncatedJson(str) {
+  const s = sanitizeJsonText(str);
+  // Quet tim cac vi tri ket thuc phan tu/gia tri an toan va thu dong ngoac tu cuoi nguoc len
+  const cutPoints = [s.length];
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+    } else {
+      if (ch === '"') inStr = true;
+      else if (ch === '}' || ch === ']' || ch === ',') cutPoints.push(i + 1);
+    }
+  }
+  // Thu tu vi tri cuoi cung (cat it nhat) nguoc ve truoc toi da 60 moc
+  for (let k = cutPoints.length - 1; k >= Math.max(0, cutPoints.length - 60); k--) {
+    let prefix = s.slice(0, cutPoints[k]).trimEnd();
+    // Bo dau phay / hai cham treo o cuoi
+    while (prefix.endsWith(',') || prefix.endsWith(':')) {
+      prefix = prefix.slice(0, -1).trimEnd();
+    }
+    // Neu ket thuc bang key dang treo ("key") sau dau { hoac , -> bo key do
+    prefix = prefix.replace(/([,{]\s*)"(?:\\.|[^"\\])*"\s*$/, '$1').trimEnd();
+    while (prefix.endsWith(',')) prefix = prefix.slice(0, -1).trimEnd();
+
+    // Tinh stack ngoac dang mo o prefix
+    const stack = [];
+    let ins = false, es = false;
+    for (let i = 0; i < prefix.length; i++) {
+      const c = prefix[i];
+      if (ins) {
+        if (es) es = false;
+        else if (c === '\\') es = true;
+        else if (c === '"') ins = false;
+      } else {
+        if (c === '"') ins = true;
+        else if (c === '{') stack.push('}');
+        else if (c === '[') stack.push(']');
+        else if (c === '}' || c === ']') stack.pop();
+      }
+    }
+    if (ins) continue;
+    const candidate = prefix.replace(/,\s*([}\]])/g, '$1') + stack.reverse().join('');
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && (Array.isArray(parsed.chapters) || Array.isArray(parsed.knowledge))) {
+        return parsed;
+      }
+    } catch (_) { /* try earlier cut point */ }
+  }
+  return null;
+}
+
+function parseAiJson(raw, providerName) {
+  const cleaned = String(raw || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+  const start = cleaned.indexOf('{');
+  if (start === -1) throw new Error(`${providerName} trả về không phải JSON: ` + cleaned.slice(0, 200));
+  const slice = cleaned.slice(start);
+  const lastBrace = slice.lastIndexOf('}');
+  const candidate = lastBrace > 0 ? slice.slice(0, lastBrace + 1) : slice;
+
+  // 1. Parse truc tiep
+  try { return JSON.parse(candidate); } catch (_) {}
+  // 2. Parse sau khi lam sach dau phay thua / ky tu dieu khien
+  const sanitized = sanitizeJsonText(candidate);
+  try { return JSON.parse(sanitized); } catch (firstErr) {
+    // 3. Tu dong phuc hoi neu JSON bi cat cut do cham gioi han max_tokens
+    const repaired = repairTruncatedJson(slice);
+    if (repaired) return repaired;
+    throw new Error(firstErr.message);
+  }
 }
 
 function envKey(name) {
@@ -278,14 +389,8 @@ async function analyzeWithGemini(subject, lesson) {
         }
         const data = await res.json();
         const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-        const raw = parts.map(p => p.text || '').join('').replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
-        let out;
-        try { out = JSON.parse(raw); }
-        catch (_) {
-          const m = raw.match(/\{[\s\S]*\}/);
-          if (!m) throw new Error('AI trả về không phải JSON: ' + raw.slice(0, 200));
-          out = JSON.parse(m[0]);
-        }
+        const raw = parts.map(p => p.text || '').join('');
+        const out = parseAiJson(raw, 'Gemini');
         out.engine = 'gemini:' + model;
         return normalizeAnalysis(out);
       } catch (e) {
@@ -315,9 +420,7 @@ async function analyzeWithClaude(subject, lesson) {
   if (!res.ok) throw new Error('Claude HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
   const data = await res.json();
   const raw = (data.content && data.content[0] && data.content[0].text) || '';
-  const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error('Claude trả về không phải JSON: ' + raw.slice(0, 200));
-  const out = JSON.parse(m[0]);
+  const out = parseAiJson(raw, 'Claude');
   out.engine = 'claude';
   return normalizeAnalysis(out);
 }
@@ -345,16 +448,14 @@ async function analyzeWithDeepSeek(subject, lesson) {
       ],
       response_format: { type: 'json_object' },
       temperature: 0.3,
-      max_tokens: 8000,
+      max_tokens: 8192,
     }),
     signal: AbortSignal.timeout(55000),
   });
   if (!res.ok) throw new Error('DeepSeek HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
   const data = await res.json();
   const raw = data.choices?.[0]?.message?.content || '';
-  const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error('DeepSeek trả về không phải JSON: ' + raw.slice(0, 200));
-  const out = JSON.parse(m[0]);
+  const out = parseAiJson(raw, 'DeepSeek');
   out.engine = 'deepseek:' + model;
   const norm = normalizeAnalysis(out);
   if (fitted.trimmed) {
@@ -387,9 +488,7 @@ async function analyzeWithOpenAI(subject, lesson) {
   if (!res.ok) throw new Error('OpenAI HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
   const data = await res.json();
   const raw = data.choices?.[0]?.message?.content || '';
-  const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error('OpenAI trả về không phải JSON: ' + raw.slice(0, 200));
-  const out = JSON.parse(m[0]);
+  const out = parseAiJson(raw, 'OpenAI');
   out.engine = 'openai:' + model;
   return normalizeAnalysis(out);
 }
@@ -430,9 +529,7 @@ async function analyzeWithGroq(subject, lesson) {
       }
       const data = await res.json();
       const raw = data.choices?.[0]?.message?.content || '';
-      const m = raw.match(/\{[\s\S]*\}/);
-      if (!m) throw new Error('Groq trả về không phải JSON: ' + raw.slice(0, 200));
-      const out = JSON.parse(m[0]);
+      const out = parseAiJson(raw, 'Groq');
       out.engine = 'groq:' + model;
       return normalizeAnalysis(out);
     } catch (e) {
@@ -457,9 +554,7 @@ async function analyzeWithOllama(subject, lesson) {
   if (!res.ok) throw new Error('Ollama HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
   const data = await res.json();
   const raw = data.response || '';
-  const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error('Ollama trả về không phải JSON: ' + raw.slice(0, 200));
-  const out = JSON.parse(m[0]);
+  const out = parseAiJson(raw, 'Ollama');
   out.engine = 'ollama';
   return normalizeAnalysis(out);
 }
@@ -494,30 +589,42 @@ async function analyzeWithOpenRouter(subject, lesson) {
   if (!res.ok) throw new Error('OpenRouter HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
   const data = await res.json();
   const raw = data.choices?.[0]?.message?.content || '';
-  const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error('OpenRouter trả về không phải JSON: ' + raw.slice(0, 200));
-  const out = JSON.parse(m[0]);
+  const out = parseAiJson(raw, 'OpenRouter');
   out.engine = 'openrouter';
   return normalizeAnalysis(out);
 }
 
 // Chuẩn hóa output từ các provider (chapters, mcqs, knowledge, practice, roadmap, tips)
 function normalizeAnalysis(out) {
-  out.chapters = (Array.isArray(out.chapters) ? out.chapters : []).map(c => ({
-    title: String(c.title || ''),
-    knowledge: Array.isArray(c.knowledge) ? c.knowledge : [],
-    drills: Array.isArray(c.drills) ? c.drills : [],
-    quiz: (Array.isArray(c.quiz) ? c.quiz : []).map(q => ({
-      q: String(q.q || ''), options: Array.isArray(q.options) ? q.options : [],
+  out.chapters = (Array.isArray(out.chapters) ? out.chapters : []).map(c => {
+    const knowledge = Array.isArray(c.knowledge) ? c.knowledge.map(String) : [];
+    const drills = Array.isArray(c.drills) ? c.drills.map(String) : [];
+    const quiz = (Array.isArray(c.quiz) ? c.quiz : []).map(q => ({
+      q: String(q.q || ''), options: Array.isArray(q.options) ? q.options.map(String) : [],
       answer: Number(q.answer) || 0,
-    })),
-    subLessons: Array.isArray(c.subLessons) ? c.subLessons.map((sl, si) => ({
-      title: String(sl?.title || `Bài ${si + 1}`),
-      summary: Array.isArray(sl?.summary) ? sl.summary.map(String) : [],
-      drill: sl?.drill ? String(sl.drill) : '',
-      quizIndices: Array.isArray(sl?.quizIndices) ? sl.quizIndices.map(Number).filter(Number.isInteger) : [],
-    })) : [],
-  }));
+    })).filter(q => q.q && q.options.length >= 2);
+
+    const subLessons = Array.isArray(c.subLessons) ? c.subLessons.map((sl, si) => {
+      const kIdx = Array.isArray(sl?.kIdx) ? sl.kIdx.map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < knowledge.length) : [];
+      const summary = Array.isArray(sl?.summary) && sl.summary.length
+        ? sl.summary.map(String)
+        : kIdx.map(i => knowledge[i]);
+      const dIdx = Number.isInteger(Number(sl?.dIdx)) ? Number(sl.dIdx) : -1;
+      const drill = sl?.drill
+        ? String(sl.drill)
+        : (dIdx >= 0 && dIdx < drills.length ? drills[dIdx] : '');
+      const rawQIdx = Array.isArray(sl?.qIdx) ? sl.qIdx : (Array.isArray(sl?.quizIndices) ? sl.quizIndices : []);
+      const quizIndices = rawQIdx.map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < quiz.length);
+      return {
+        title: String(sl?.title || `Bài ${si + 1}`),
+        summary,
+        drill,
+        quizIndices,
+      };
+    }) : [];
+
+    return { title: String(c.title || ''), knowledge, drills, quiz, subLessons };
+  }).filter(c => c.title || c.knowledge.length || c.quiz.length);
   out.mcqs = out.chapters.flatMap(c => c.quiz);
   out.knowledge = Array.isArray(out.knowledge) ? out.knowledge : [];
   out.practice = Array.isArray(out.practice) ? out.practice : [];
