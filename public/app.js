@@ -397,12 +397,47 @@
   const CHUNK_TARGET = 92000;
 
   function cleanExtractedText(raw) {
-    return String(raw || '')
+    const orig = String(raw || '');
+    const origLen = orig.length;
+    if (!origLen) return { text: '', origLen: 0, savedPct: 0 };
+
+    const lines = orig
       .replace(/\r\n?/g, '\n')
-      .replace(/[ \t]{2,}/g, ' ')
-      .replace(/\n[ \t]+/g, '\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
+      .replace(/\.{4,}/g, ' ')
+      .split('\n')
+      .map((l) => l.replace(/[ \t]{2,}/g, ' ').trim());
+
+    const freq = new Map();
+    for (const l of lines) {
+      if (l.length >= 4 && l.length <= 90) {
+        const k = l.toLowerCase();
+        freq.set(k, (freq.get(k) || 0) + 1);
+      }
+    }
+
+    const pageNumRe = /^(trang|page|p\.|tr\.)?\s*\d+(\s*[/\-]\s*\d+)?$/i;
+    const decorRe = /^[\s=\-_*~•·|\\/]{4,}$/;
+    const seenPara = new Set();
+    const kept = [];
+
+    for (const l of lines) {
+      if (!l) {
+        if (kept.length && kept[kept.length - 1] !== '') kept.push('');
+        continue;
+      }
+      if (pageNumRe.test(l) || decorRe.test(l)) continue;
+      const lk = l.toLowerCase();
+      if (l.length <= 90 && (freq.get(lk) || 0) >= 3) continue;
+      if (l.length >= 40) {
+        if (seenPara.has(lk)) continue;
+        seenPara.add(lk);
+      }
+      kept.push(l);
+    }
+
+    const text = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim() || orig.trim();
+    const savedPct = origLen ? Math.max(0, Math.round(((origLen - text.length) / origLen) * 100)) : 0;
+    return { text, origLen, savedPct };
   }
 
   function splitIntoSmartParts(text, target = CHUNK_TARGET) {
@@ -560,8 +595,10 @@
         return msg('agMsg', 'Định dạng chưa hỗ trợ. Hãy chọn .txt, .md, .pdf hoặc .docx');
       }
 
-      text = cleanExtractedText(text);
+      const cleaned = cleanExtractedText(text);
+      text = cleaned.text;
       if (!text) return msg('agMsg', 'Không trích xuất được chữ từ tệp này (PDF dạng ảnh scan chưa hỗ trợ OCR).');
+      const saveNote = cleaned.savedPct >= 3 ? ` · đã rút gọn -${cleaned.savedPct}% ký tự thừa` : '';
 
       agFullText = text;
       const defaultTitle = f.name.replace(/\.[^.]+$/, '');
@@ -572,14 +609,14 @@
       if (agParts.length > 1) {
         selectPart(0);
         $('dropTitle').textContent = `Đã nạp: ${f.name} (${pageNote}${agParts.length} phần)`;
-        msg('agMsg', `Đã đọc trọn vẹn "${f.name}" (${pageNote}${text.length.toLocaleString('vi-VN')} ký tự) và tự chia ${agParts.length} phần để AI không bỏ sót nội dung.`, true);
+        msg('agMsg', `Đã đọc "${f.name}" (${pageNote}${text.length.toLocaleString('vi-VN')} ký tự${saveNote}) và tự chia ${agParts.length} phần.`, true);
       } else {
         agActivePart = -1;
         $('agContent').value = text.length > 35000
           ? text.slice(0, 35000) + `\n\n[... Đang hiển thị 35.000 / ${text.length.toLocaleString('vi-VN')} ký tự để giao diện luôn mượt. Khi bấm Phân tích sẽ gửi ĐỦ 100% nội dung ...]`
           : text;
         $('dropTitle').textContent = `Đã nạp: ${f.name}`;
-        msg('agMsg', `Đã đọc trọn vẹn "${f.name}" (${pageNote}${text.length.toLocaleString('vi-VN')} ký tự).`, true);
+        msg('agMsg', `Đã đọc "${f.name}" (${pageNote}${text.length.toLocaleString('vi-VN')} ký tự${saveNote}).`, true);
         renderChunkPanel();
         updateCharCounter();
       }
@@ -617,8 +654,16 @@
   async function ensureSubjectId(fallbackName) {
     let subId = Number($('agSub').value);
     if (!subId) {
-      const cr = await api('subjects', { body: { name: fallbackName || 'Môn ôn tập', format: 'essay' } });
-      subId = cr.id;
+      const targetName = fallbackName || 'Môn ôn tập';
+      try {
+        const cr = await api('subjects', { body: { name: targetName, format: 'essay' } });
+        subId = cr.id;
+      } catch {
+        const subs = await api('subjects');
+        const found = subs.find((s) => s.name.trim().toLowerCase() === targetName.trim().toLowerCase()) || subs[0];
+        if (!found) throw new Error('Không thể tự tạo môn học.');
+        subId = found.id;
+      }
       await refreshAll();
       $('agSub').value = String(subId);
     }
@@ -644,6 +689,7 @@
         body: { subjectId: subId, title: v('agTitle'), content },
       });
       const data = await api('lessons/' + lesson.id + '/analyze', {});
+      if (lesson.compacted && !data.compacted) data.compacted = lesson.compacted;
 
       renderAnalysis(data, lesson.id);
       $('agResult').classList.remove('hide');
@@ -654,8 +700,16 @@
           { autoAlpha: 1, y: 0, rotateX: 0, duration: 0.48, stagger: 0.07, ease: 'power3.out', clearProps: 'transform' }
         );
       }
-      window.Scene3D?.pulse(0x14e2c6);
-      toast('+10 XP · AI đã phân tích xong bài học!');
+      window.Scene3D?.pulse(data.cached ? 0x22c55e : 0x14e2c6);
+      if (data.cached) {
+        msg('agMsg', `Bài trùng với “${data.matchedTitle || v('agTitle')}” — dùng lại phân tích sẵn có, tiết kiệm 100% token!`, true);
+        toast('Bài trùng — đã dùng kết quả sẵn có (tốn 0 token)!');
+      } else if (data.compacted?.savedPct >= 3) {
+        msg('agMsg', `Đã rút gọn -${data.compacted.savedPct}% ký tự thừa trước khi gửi AI để tiết kiệm token.`, true);
+        toast(`+10 XP · Phân tích xong (rút gọn -${data.compacted.savedPct}% ký tự thừa)!`);
+      } else {
+        toast('+10 XP · AI đã phân tích xong bài học!');
+      }
       refreshAll();
     } catch (err) {
       msg('agMsg', err.message);
@@ -714,7 +768,17 @@
 
   function renderAnalysis(d, lessonId) {
     const engineName = d.engine ? String(d.engine).toUpperCase() : 'AI';
-    $('agEngineBadge').textContent = 'Engine: ' + engineName;
+    const badge = $('agEngineBadge');
+    if (d.cached) {
+      badge.className = 'badge badge-ok';
+      badge.textContent = `CACHE (${engineName}) · Tiết kiệm 100% token`;
+    } else if (d.compacted?.savedPct >= 3) {
+      badge.className = 'badge badge-mcq';
+      badge.textContent = `Engine: ${engineName} · Rút gọn -${d.compacted.savedPct}%`;
+    } else {
+      badge.className = 'badge badge-mcq';
+      badge.textContent = 'Engine: ' + engineName;
+    }
 
     const chs = d.chapters || [];
     $('agChap').innerHTML = chs.length

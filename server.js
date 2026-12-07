@@ -27,18 +27,28 @@ const PUBLIC_TYPES = {
   '.png': 'image/png', '.svg': 'image/svg+xml',
 };
 
-// ---------------- An toan ----------------
+// ---------------- An toan & chuan hoa ----------------
+function normalizeEmail(raw) {
+  return String(raw || '').trim().toLowerCase();
+}
+function normalizeName(raw) {
+  return String(raw || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
 function hashPass(pass, salt) {
   return crypto.scryptSync(pass, salt, 64).toString('hex');
 }
 async function newUser(email, name, pass) {
+  const cleanEmail = normalizeEmail(email);
+  const cleanName = String(name || '').trim().replace(/\s+/g, ' ');
   const salt = crypto.randomBytes(16).toString('hex');
   await db.run('INSERT INTO users (name, email, pass_hash, salt) VALUES (?,?,?,?)',
-    [name, email, hashPass(pass, salt), salt]);
-  return db.get('SELECT id, name, email FROM users WHERE email = ?', [email]);
+    [cleanName, cleanEmail, hashPass(pass, salt), salt]);
+  return db.get('SELECT id, name, email FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
 }
 async function checkUser(email, pass) {
-  const u = await db.get('SELECT * FROM users WHERE email = ?', [email]);
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail) return null;
+  const u = await db.get('SELECT * FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
   if (!u) return null;
   if (hashPass(pass, u.salt) !== u.pass_hash) return null;
   return { id: u.id, name: u.name, email: u.email };
@@ -101,6 +111,90 @@ function localAnalysis(lesson, subject) {
     ],
     tips: ['Chưa cấu hình AI provider (GROQ_API_KEY / OPENROUTER_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY): phân tích đang ở mức cơ bản (nắm từ khóa). Hãy thêm biến môi trường trên Vercel (khuyến nghị GROQ_API_KEY miễn phí, rất nhanh) để AI tạo câu hỏi + lộ trình chi tiết.'],
   };
+}
+
+// ---------------- Nen gon van ban & nhan dang bai trung (tiet kiem token) ----------------
+function compactTextForTokens(raw) {
+  const orig = String(raw || '');
+  const origChars = orig.length;
+  if (!origChars) return { text: '', origChars: 0, finalChars: 0, savedChars: 0, savedPct: 0 };
+
+  let lines = orig
+    .replace(/\r\n?/g, '\n')
+    .replace(/\.{4,}/g, ' ') // bo dau cham muc luc "Chuong 1 .......... 12"
+    .split('\n')
+    .map(l => l.replace(/[ \t]{2,}/g, ' ').trim());
+
+  // Dem so lan xuat hien cua cac dong ngan de loc header/footer lap lai o moi trang PDF
+  const lineFreq = new Map();
+  for (const l of lines) {
+    if (l.length >= 4 && l.length <= 90) {
+      const k = l.toLowerCase();
+      lineFreq.set(k, (lineFreq.get(k) || 0) + 1);
+    }
+  }
+
+  const pageNumRe = /^(trang|page|p\.|tr\.)?\s*\d+(\s*[/\-]\s*\d+)?$/i;
+  const decorRe = /^[\s=\-_*~•·|\\/]{4,}$/;
+  const seenPara = new Set();
+  const kept = [];
+
+  for (const l of lines) {
+    if (!l) {
+      if (kept.length && kept[kept.length - 1] !== '') kept.push('');
+      continue;
+    }
+    if (pageNumRe.test(l) || decorRe.test(l)) continue;
+    const lk = l.toLowerCase();
+    // Loai header/footer lap lai >= 3 lan (nhu ten truong/ten giao trinh o dau trang PDF)
+    if (l.length <= 90 && (lineFreq.get(lk) || 0) >= 3) continue;
+    // Loai doan van dai bi trung y het
+    if (l.length >= 40) {
+      if (seenPara.has(lk)) continue;
+      seenPara.add(lk);
+    }
+    kept.push(l);
+  }
+
+  const text = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim() || orig.trim();
+  const finalChars = text.length;
+  const savedChars = Math.max(0, origChars - finalChars);
+  const savedPct = origChars ? Math.round((savedChars / origChars) * 100) : 0;
+  return { text, origChars, finalChars, savedChars, savedPct };
+}
+
+function contentFingerprint(raw) {
+  const norm = String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]+/g, '');
+  return crypto.createHash('sha256').update(norm).digest('hex');
+}
+
+function shingleSet(raw) {
+  const words = String(raw || '')
+    .toLowerCase()
+    .split(/[^a-z0-9àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]+/)
+    .filter(w => w.length >= 2);
+  const set = new Set();
+  if (words.length < 4) {
+    words.forEach(w => set.add(w));
+    return set;
+  }
+  const step = words.length > 600 ? Math.floor(words.length / 400) : 1;
+  for (let i = 0; i <= words.length - 4; i += step) {
+    set.add(words[i] + ' ' + words[i + 1] + ' ' + words[i + 2] + ' ' + words[i + 3]);
+  }
+  return set;
+}
+
+function textSimilarity(a, b) {
+  const sa = shingleSet(a);
+  const sb = shingleSet(b);
+  if (!sa.size || !sb.size) return 0;
+  let inter = 0;
+  const [small, big] = sa.size <= sb.size ? [sa, sb] : [sb, sa];
+  for (const x of small) if (big.has(x)) inter++;
+  return inter / (sa.size + sb.size - inter);
 }
 
 function fitContentForLimit(content, maxChars) {
@@ -461,12 +555,23 @@ async function lessonFlags(userId, lessonId) {
 const api = {
   async signup(req, body) {
     const { name, email, password } = body;
-    if (!name || !email || !password || password.length < 6)
+    const cleanEmail = normalizeEmail(email);
+    const cleanName = String(name || '').trim().replace(/\s+/g, ' ');
+    if (!cleanName || !cleanEmail || !password || password.length < 6)
       return { ok: false, status: 400, error: 'Thiếu họ tên, email hoặc mật khẩu (tối thiểu 6 ký tự).' };
-    const exist = await db.get('SELECT id FROM users WHERE email=?', [email]);
-    if (exist) return { ok: false, status: 409, error: 'Email này đã được đăng ký.' };
-    const u = await newUser(email, name, password);
-    return { ok: true, data: { user: u, token: await startSession(u) } };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))
+      return { ok: false, status: 400, error: 'Email không đúng định dạng.' };
+    const exist = await db.get('SELECT id FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
+    if (exist) return { ok: false, status: 409, error: 'Email này đã được đăng ký rồi — mỗi email chỉ tạo được 1 tài khoản.' };
+    try {
+      const u = await newUser(cleanEmail, cleanName, password);
+      return { ok: true, data: { user: u, token: await startSession(u) } };
+    } catch (e) {
+      if (/unique|23505|duplicate/i.test(String(e.message))) {
+        return { ok: false, status: 409, error: 'Email này đã được đăng ký rồi — mỗi email chỉ tạo được 1 tài khoản.' };
+      }
+      throw e;
+    }
   },
   async login(req, body) {
     const u = await checkUser(body.email, body.password);
@@ -489,10 +594,16 @@ const api = {
   },
   async addSubject(req, user, body) {
     const { name, format, aimScore, examDate } = body;
-    if (!name) return { ok: false, status: 400, error: 'Thiếu tên môn học.' };
+    const cleanName = String(name || '').trim().replace(/\s+/g, ' ');
+    if (!cleanName) return { ok: false, status: 400, error: 'Thiếu tên môn học.' };
+    const existingSubs = await db.all('SELECT id, name FROM subjects WHERE user_id=?', [user.id]);
+    const dup = existingSubs.find(s => normalizeName(s.name) === normalizeName(cleanName));
+    if (dup) {
+      return { ok: false, status: 409, error: `Môn “${dup.name}” đã tồn tại trong danh sách của bạn.` };
+    }
     const fmt = ['essay', 'mcq', 'practice'].includes(format) ? format : 'essay';
     const r = await db.run('INSERT INTO subjects (user_id, name, format, aim_score, exam_date) VALUES (?,?,?,?,?)',
-      [user.id, name, fmt, aimScore || null, examDate || null]);
+      [user.id, cleanName, fmt, aimScore || null, examDate || null]);
     return { ok: true, data: { id: Number(r.lastInsertRowid) } };
   },
   async deleteSubject(req, user, id) {
@@ -513,29 +624,105 @@ const api = {
 
   async addLesson(req, user, body) {
     const { subjectId, title, content } = body;
-    if (!subjectId || !title || !content)
+    const cleanTitle = String(title || '').trim().replace(/\s+/g, ' ');
+    if (!subjectId || !cleanTitle || !content)
       return { ok: false, status: 400, error: 'Thiếu thông tin (môn học, tên bài, nội dung).' };
+
+    // Nen gon truoc & kiem tra xem bai hoc da ton tai / trung noi dung chua
+    const compact = compactTextForTokens(content);
+    const newFp = contentFingerprint(compact.text);
+    const existingLessons = await db.all(
+      'SELECT id, title, content FROM lessons WHERE user_id=? ORDER BY id DESC',
+      [user.id]
+    );
+    for (const prev of existingLessons) {
+      const prevCompact = compactTextForTokens(prev.content);
+      const exactDup = contentFingerprint(prevCompact.text) === newFp;
+      const nearDup = !exactDup && textSimilarity(prevCompact.text, compact.text) >= 0.85;
+      if (exactDup || nearDup) {
+        return {
+          ok: true,
+          data: {
+            id: prev.id,
+            duplicate: true,
+            matchedTitle: prev.title,
+            similarity: exactDup ? 100 : 85,
+          },
+        };
+      }
+    }
+
     const r = await db.run('INSERT INTO lessons (user_id, subject_id, title, content) VALUES (?,?,?,?)',
-      [user.id, subjectId, title, content]);
-    return { ok: true, data: { id: Number(r.lastInsertRowid) } };
+      [user.id, subjectId, cleanTitle, compact.text]);
+    return {
+      ok: true,
+      data: {
+        id: Number(r.lastInsertRowid),
+        duplicate: false,
+        compacted: {
+          origChars: compact.origChars,
+          finalChars: compact.finalChars,
+          savedChars: compact.savedChars,
+          savedPct: compact.savedPct,
+        },
+      },
+    };
   },
 
-  // AI phan tich bai hoc (ket noi voi agent)
+  // AI phan tich bai hoc (tu dung cache neu bai trung + rut gon van ban tiet kiem token)
   async analyze(req, user, id) {
     const lesson = await db.get('SELECT l.*, s.name sname, s.format, s.aim_score, s.exam_date FROM lessons l JOIN subjects s ON s.id=l.subject_id WHERE l.id=? AND l.user_id=?', [id, user.id]);
     if (!lesson) return { ok: false, status: 404, error: 'Không tìm thấy bài học.' };
+
+    // 1. Kiem tra cache phan tich AI cho chinh bai nay hoac bai trung noi dung (tiet kiem 100% token)
+    const compact = compactTextForTokens(lesson.content);
+    const curFp = contentFingerprint(compact.text);
+
+    const ownCached = await db.get(
+      "SELECT engine, data FROM analyses WHERE user_id=? AND lesson_id=? AND engine <> 'local' ORDER BY id DESC LIMIT 1",
+      [user.id, lesson.id]
+    );
+    if (ownCached) {
+      const cachedData = JSON.parse(ownCached.data);
+      cachedData.cached = true;
+      cachedData.matchedTitle = lesson.title;
+      cachedData.tips = cachedData.tips || [];
+      const note = `Phát hiện bài trùng với “${lesson.title}” đã phân tích trước đó — dùng lại kết quả sẵn có, tiết kiệm 100% token!`;
+      if (!cachedData.tips[0]?.includes('tiết kiệm 100% token')) cachedData.tips.unshift(note);
+      return { ok: true, data: cachedData };
+    }
+
+    const otherAnalyses = await db.all(
+      "SELECT a.data, l.title, l.content FROM analyses a JOIN lessons l ON l.id = a.lesson_id WHERE a.user_id=? AND a.lesson_id <> ? AND a.engine <> 'local' ORDER BY a.id DESC LIMIT 40",
+      [user.id, lesson.id]
+    );
+    for (const prev of otherAnalyses) {
+      const prevCompact = compactTextForTokens(prev.content);
+      if (contentFingerprint(prevCompact.text) === curFp || textSimilarity(prevCompact.text, compact.text) >= 0.85) {
+        const cachedData = JSON.parse(prev.data);
+        cachedData.cached = true;
+        cachedData.matchedTitle = prev.title;
+        cachedData.tips = cachedData.tips || [];
+        const note = `Phát hiện bài trùng với “${prev.title}” đã phân tích trước đó — dùng lại kết quả sẵn có, tiết kiệm 100% token!`;
+        if (!cachedData.tips[0]?.includes('tiết kiệm 100% token')) cachedData.tips.unshift(note);
+        return { ok: true, data: cachedData };
+      }
+    }
+
+    // 2. Goi AI voi van ban da nen gon (shortcut) de tiet kiem token
+    const compactLesson = { ...lesson, content: compact.text };
     const subject = { name: lesson.sname, aim_score: lesson.aim_score, format: lesson.format, exam_date: lesson.exam_date };
     let data;
     // Chỉ thử các provider thực sự đã cấu hình key/URL.
     // Thứ tự ưu tiên: DeepSeek → Groq → OpenAI → Ollama → OpenRouter → Claude → Gemini → Local
     const providers = [];
-    if (deepseekKey()) providers.push({ name: 'DeepSeek', fn: () => analyzeWithDeepSeek(subject, lesson) });
-    if (envKey('GROQ_API_KEY')) providers.push({ name: 'Groq', fn: () => analyzeWithGroq(subject, lesson) });
-    if (envKey('OPENAI_API_KEY')) providers.push({ name: 'OpenAI', fn: () => analyzeWithOpenAI(subject, lesson) });
-    if (envKey('OLLAMA_BASE')) providers.push({ name: 'Ollama', fn: () => analyzeWithOllama(subject, lesson) });
-    if (envKey('OPENROUTER_API_KEY')) providers.push({ name: 'OpenRouter', fn: () => analyzeWithOpenRouter(subject, lesson) });
-    if (envKey('ANTHROPIC_API_KEY')) providers.push({ name: 'Claude', fn: () => analyzeWithClaude(subject, lesson) });
-    if (geminiKey()) providers.push({ name: 'Gemini', fn: () => analyzeWithGemini(subject, lesson) });
+    if (deepseekKey()) providers.push({ name: 'DeepSeek', fn: () => analyzeWithDeepSeek(subject, compactLesson) });
+    if (envKey('GROQ_API_KEY')) providers.push({ name: 'Groq', fn: () => analyzeWithGroq(subject, compactLesson) });
+    if (envKey('OPENAI_API_KEY')) providers.push({ name: 'OpenAI', fn: () => analyzeWithOpenAI(subject, compactLesson) });
+    if (envKey('OLLAMA_BASE')) providers.push({ name: 'Ollama', fn: () => analyzeWithOllama(subject, compactLesson) });
+    if (envKey('OPENROUTER_API_KEY')) providers.push({ name: 'OpenRouter', fn: () => analyzeWithOpenRouter(subject, compactLesson) });
+    if (envKey('ANTHROPIC_API_KEY')) providers.push({ name: 'Claude', fn: () => analyzeWithClaude(subject, compactLesson) });
+    if (geminiKey()) providers.push({ name: 'Gemini', fn: () => analyzeWithGemini(subject, compactLesson) });
 
     const errors = [];
     for (const p of providers) {
@@ -552,7 +739,7 @@ const api = {
       data.tips.unshift('Lưu ý chuyển dự phòng: ' + errors.join(' | ') + ' → đã tự chuyển sang ' + (data.engine || 'AI dự phòng') + '.');
     }
     if (!data) {
-      data = localAnalysis(lesson, subject);
+      data = localAnalysis(compactLesson, subject);
       if (errors.length) {
         const joined = errors.join(' | ');
         const tips = ['Lỗi gọi AI (' + joined + ') — đang dùng nền local tạm thời.'];
@@ -564,10 +751,23 @@ const api = {
         }
         data.tips = tips;
       }
+    } else if (compact.savedPct >= 3) {
+      data.compacted = {
+        origChars: compact.origChars,
+        finalChars: compact.finalChars,
+        savedChars: compact.savedChars,
+        savedPct: compact.savedPct,
+      };
+      data.tips = data.tips || [];
+      data.tips.unshift(`Đã tự động rút gọn ${compact.savedPct}% ký tự thừa (số trang, tiêu đề lặp, đoạn trùng) trước khi gửi AI để tiết kiệm token.`);
     }
     await db.run('INSERT INTO analyses (user_id, lesson_id, engine, data) VALUES (?,?,?,?)',
       [user.id, lesson.id, data.engine || 'local', JSON.stringify(data)]);
-    await grantPoints(user.id, lesson.id, 'analyze');
+    const alreadyGranted = Number((await db.get(
+      'SELECT COUNT(*) n FROM points WHERE user_id=? AND lesson_id=? AND reason=?',
+      [user.id, lesson.id, 'analyze']
+    )).n) > 0;
+    if (!alreadyGranted) await grantPoints(user.id, lesson.id, 'analyze');
     return { ok: true, data };
   },
   async lastAnalysis(req, user, id) {
