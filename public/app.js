@@ -388,38 +388,167 @@
     }
   };
 
-  /* ---------------- AI Agent Studio ---------------- */
+  /* ---------------- AI Agent Studio (with Smart Long-Document Chunker) ---------------- */
   let agFullText = '';
+  let agParts = [];       // Auto-split parts when document > 110,000 chars
+  let agActivePart = -1;  // -1 = full text; >= 0 = selected part index
+  let agBaseTitle = '';
+  const CHUNK_TRIGGER = 110000;
+  const CHUNK_TARGET = 92000;
+
+  function cleanExtractedText(raw) {
+    return String(raw || '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\n[ \t]+/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function splitIntoSmartParts(text, target = CHUNK_TARGET) {
+    if (text.length <= CHUNK_TRIGGER) return [];
+    const parts = [];
+    let pos = 0;
+    const headingRe = /\n(?:chương|phần|bài|mục|chapter|unit|part)\s+[0-9ivxlcdm]+/gi;
+    while (pos < text.length) {
+      if (text.length - pos <= CHUNK_TRIGGER) {
+        parts.push(text.slice(pos).trim());
+        break;
+      }
+      const minCut = pos + Math.floor(target * 0.55);
+      const maxCut = Math.min(text.length, pos + target);
+      const windowStr = text.slice(minCut, maxCut);
+
+      // 1. Prefer cutting right before a Chapter/Lesson heading
+      let cutAt = -1;
+      let match;
+      headingRe.lastIndex = 0;
+      while ((match = headingRe.exec(windowStr)) !== null) {
+        cutAt = minCut + match.index;
+      }
+      // 2. Fallback to paragraph break
+      if (cutAt === -1) {
+        const paraIdx = windowStr.lastIndexOf('\n\n');
+        if (paraIdx !== -1) cutAt = minCut + paraIdx;
+      }
+      // 3. Fallback to line or sentence break
+      if (cutAt === -1) {
+        const nlIdx = windowStr.lastIndexOf('\n');
+        const dotIdx = windowStr.lastIndexOf('. ');
+        const best = Math.max(nlIdx, dotIdx);
+        cutAt = best !== -1 ? minCut + best + 1 : maxCut;
+      }
+      const chunk = text.slice(pos, cutAt).trim();
+      if (chunk) parts.push(chunk);
+      pos = cutAt;
+    }
+    return parts;
+  }
+
+  function renderChunkPanel(doneSet = new Set()) {
+    const bar = $('agChunksBar');
+    if (agParts.length <= 1) {
+      bar.classList.add('hide');
+      return;
+    }
+    bar.classList.remove('hide');
+    $('agChunkTitle').textContent = `Giáo trình dài (${agFullText.length.toLocaleString('vi-VN')} ký tự) — đã tự chia thành ${agParts.length} phần đọc đủ 100%`;
+    $('agChunkPills').innerHTML = agParts.map((p, idx) => {
+      const k = Math.round(p.length / 1000);
+      const isDone = doneSet.has(idx);
+      const isOn = idx === agActivePart;
+      return `<button type="button" class="chunk-pill ${isOn ? 'on' : ''} ${isDone ? 'done' : ''}" data-part="${idx}">
+        <span>${isDone ? '✓ ' : ''}Phần ${idx + 1}/${agParts.length}</span>
+        <span class="mono" style="opacity:.75">(${k}k)</span>
+      </button>`;
+    }).join('');
+
+    $('agChunkPills').querySelectorAll('[data-part]').forEach((btn) => {
+      btn.onclick = () => {
+        selectPart(Number(btn.dataset.part), doneSet);
+      };
+    });
+  }
+
+  function selectPart(idx, doneSet = new Set()) {
+    if (!agParts[idx]) return;
+    agActivePart = idx;
+    const base = agBaseTitle || v('agTitle').replace(/\s*—\s*Phần\s+\d+\/\d+$/, '');
+    agBaseTitle = base;
+    if (base) $('agTitle').value = `${base} — Phần ${idx + 1}/${agParts.length}`;
+    // Show preview of selected part in textarea (first 20k chars to keep DOM snappy)
+    const partText = agParts[idx];
+    $('agContent').value = partText.length > 25000
+      ? partText.slice(0, 25000) + `\n\n[... Đang hiển thị 25.000 / ${partText.length.toLocaleString('vi-VN')} ký tự của Phần ${idx + 1}. Khi bấm Phân tích sẽ gửi ĐỦ 100% phần này ...]`
+      : partText;
+    renderChunkPanel(doneSet);
+    updateCharCounter();
+  }
 
   function updateCharCounter() {
-    const len = (agFullText || $('agContent').value).length;
-    $('agCharCount').textContent = len.toLocaleString('vi-VN') + ' ký tự';
-    $('btnClearContent').classList.toggle('hide', len === 0);
+    const activeLen = agActivePart >= 0 && agParts[agActivePart]
+      ? agParts[agActivePart].length
+      : (agFullText || $('agContent').value).length;
+    const totalLen = (agFullText || $('agContent').value).length;
+    $('agCharCount').textContent = agParts.length > 1
+      ? `Phần ${agActivePart + 1}: ${activeLen.toLocaleString('vi-VN')} / Tổng ${totalLen.toLocaleString('vi-VN')} ký tự`
+      : totalLen.toLocaleString('vi-VN') + ' ký tự';
+    $('btnClearContent').classList.toggle('hide', totalLen === 0);
+
+    const badge = $('agFitBadge');
+    if (!totalLen) {
+      badge.classList.add('hide');
+    } else if (agParts.length > 1) {
+      badge.className = 'badge badge-gold';
+      badge.textContent = `Đã chia ${agParts.length} phần · Đọc đủ 100%`;
+    } else if (totalLen <= CHUNK_TRIGGER) {
+      badge.className = 'badge badge-ok';
+      badge.textContent = 'Vừa gọn 1 lượt AI (100% nội dung)';
+    } else {
+      badge.className = 'badge badge-gold';
+      badge.textContent = 'Tài liệu rất dài';
+    }
   }
 
   $('agContent').addEventListener('input', () => {
-    agFullText = '';
+    const raw = $('agContent').value;
+    agFullText = raw;
+    agParts = splitIntoSmartParts(raw);
+    if (agParts.length > 1) {
+      agBaseTitle = v('agTitle').replace(/\s*—\s*Phần\s+\d+\/\d+$/, '');
+      agActivePart = 0;
+      renderChunkPanel();
+    } else {
+      agActivePart = -1;
+      renderChunkPanel();
+    }
     updateCharCounter();
   });
 
   $('btnClearContent').onclick = () => {
     agFullText = '';
+    agParts = [];
+    agActivePart = -1;
+    agBaseTitle = '';
     $('agContent').value = '';
     $('dropTitle').textContent = 'Kéo thả tài liệu hoặc chọn file từ máy';
     msg('agMsg', '');
+    renderChunkPanel();
     updateCharCounter();
   };
 
   async function processFile(f) {
     if (!f) return;
-    msg('agMsg', '');
+    msg('agMsg', 'Đang trích xuất nội dung tệp…', true);
     const ext = f.name.split('.').pop().toLowerCase();
     try {
       let text = '';
+      let pageNote = '';
       if (ext === 'txt' || ext === 'md') {
         text = await f.text();
       } else if (ext === 'pdf' && window.pdfjsLib) {
         const pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+        pageNote = `${pdf.numPages} trang · `;
         for (let i = 1; i <= pdf.numPages; i++) {
           const page = await pdf.getPage(i);
           const content = await page.getTextContent();
@@ -431,14 +560,29 @@
         return msg('agMsg', 'Định dạng chưa hỗ trợ. Hãy chọn .txt, .md, .pdf hoặc .docx');
       }
 
-      if (!text.trim()) return msg('agMsg', 'Không trích xuất được nội dung từ tệp này.');
+      text = cleanExtractedText(text);
+      if (!text) return msg('agMsg', 'Không trích xuất được chữ từ tệp này (PDF dạng ảnh scan chưa hỗ trợ OCR).');
 
-      agFullText = text.trim();
-      $('agContent').value = agFullText;
-      if (!v('agTitle')) $('agTitle').value = f.name.replace(/\.[^.]+$/, '');
-      $('dropTitle').textContent = `Đã nạp: ${f.name}`;
-      msg('agMsg', `Đã đọc trọn vẹn "${f.name}" (${text.length.toLocaleString('vi-VN')} ký tự).`, true);
-      updateCharCounter();
+      agFullText = text;
+      const defaultTitle = f.name.replace(/\.[^.]+$/, '');
+      if (!v('agTitle')) $('agTitle').value = defaultTitle;
+      agBaseTitle = v('agTitle').replace(/\s*—\s*Phần\s+\d+\/\d+$/, '') || defaultTitle;
+
+      agParts = splitIntoSmartParts(text);
+      if (agParts.length > 1) {
+        selectPart(0);
+        $('dropTitle').textContent = `Đã nạp: ${f.name} (${pageNote}${agParts.length} phần)`;
+        msg('agMsg', `Đã đọc trọn vẹn "${f.name}" (${pageNote}${text.length.toLocaleString('vi-VN')} ký tự) và tự chia ${agParts.length} phần để AI không bỏ sót nội dung.`, true);
+      } else {
+        agActivePart = -1;
+        $('agContent').value = text.length > 35000
+          ? text.slice(0, 35000) + `\n\n[... Đang hiển thị 35.000 / ${text.length.toLocaleString('vi-VN')} ký tự để giao diện luôn mượt. Khi bấm Phân tích sẽ gửi ĐỦ 100% nội dung ...]`
+          : text;
+        $('dropTitle').textContent = `Đã nạp: ${f.name}`;
+        msg('agMsg', `Đã đọc trọn vẹn "${f.name}" (${pageNote}${text.length.toLocaleString('vi-VN')} ký tự).`, true);
+        renderChunkPanel();
+        updateCharCounter();
+      }
       window.Scene3D?.pulse(0x38bdf8);
     } catch (err) {
       msg('agMsg', 'Lỗi đọc file: ' + err.message);
@@ -470,8 +614,19 @@
     if (f) processFile(f);
   });
 
+  async function ensureSubjectId(fallbackName) {
+    let subId = Number($('agSub').value);
+    if (!subId) {
+      const cr = await api('subjects', { body: { name: fallbackName || 'Môn ôn tập', format: 'essay' } });
+      subId = cr.id;
+      await refreshAll();
+      $('agSub').value = String(subId);
+    }
+    return subId;
+  }
+
   $('bAnalyze').onclick = async () => {
-    const content = agFullText || v('agContent');
+    const content = (agActivePart >= 0 && agParts[agActivePart]) ? agParts[agActivePart] : (agFullText || v('agContent'));
     if (!v('agTitle') || !content) {
       return toast('Vui lòng nhập tên bài học và nội dung trước khi phân tích.');
     }
@@ -484,14 +639,7 @@
     window.Scene3D?.setAnalyzing(true);
 
     try {
-      let subId = Number($('agSub').value);
-      if (!subId) {
-        const cr = await api('subjects', { body: { name: v('agTitle'), format: 'essay' } });
-        subId = cr.id;
-        await refreshAll();
-        $('agSub').value = String(subId);
-      }
-
+      const subId = await ensureSubjectId(v('agTitle'));
       const lesson = await api('lessons', {
         body: { subjectId: subId, title: v('agTitle'), content },
       });
@@ -515,6 +663,52 @@
       window.Scene3D?.setAnalyzing(false);
       $('aiLoader').classList.add('hide');
       setLoading(btn, false);
+    }
+  };
+
+  $('bAnalyzeAllParts').onclick = async () => {
+    if (agParts.length <= 1) return;
+    const base = agBaseTitle || v('agTitle').replace(/\s*—\s*Phần\s+\d+\/\d+$/, '') || 'Giáo trình';
+    const btn = $('bAnalyzeAllParts');
+    const analyzeBtn = $('bAnalyze');
+    setLoading(btn, true, `Đang phân tích 1/${agParts.length}…`);
+    analyzeBtn.disabled = true;
+    $('aiLoader').classList.remove('hide');
+    window.Scene3D?.setAnalyzing(true);
+
+    const doneSet = new Set();
+    let lastData = null;
+    let lastLessonId = null;
+
+    try {
+      const subId = await ensureSubjectId(base);
+      for (let i = 0; i < agParts.length; i++) {
+        selectPart(i, doneSet);
+        btn.innerHTML = `<span class="btn-spinner"></span><span>Đang phân tích Phần ${i + 1}/${agParts.length}…</span>`;
+        msg('agMsg', `AI đang đọc & phân tích Phần ${i + 1}/${agParts.length}…`, true);
+        const lesson = await api('lessons', {
+          body: { subjectId: subId, title: `${base} — Phần ${i + 1}/${agParts.length}`, content: agParts[i] },
+        });
+        lastData = await api('lessons/' + lesson.id + '/analyze', {});
+        lastLessonId = lesson.id;
+        doneSet.add(i);
+        renderChunkPanel(doneSet);
+      }
+      if (lastData && lastLessonId) {
+        renderAnalysis(lastData, lastLessonId);
+        $('agResult').classList.remove('hide');
+      }
+      window.Scene3D?.celebrate(30);
+      msg('agMsg', `Hoàn tất cả ${agParts.length} phần! Bạn có thể xem lại từng phần ở tab Màn chơi.`, true);
+      toast(`Đã phân tích xong toàn bộ ${agParts.length} phần giáo trình!`);
+      refreshAll();
+    } catch (err) {
+      msg('agMsg', `Dừng ở phần ${doneSet.size + 1}/${agParts.length}: ${err.message}`);
+    } finally {
+      window.Scene3D?.setAnalyzing(false);
+      $('aiLoader').classList.add('hide');
+      setLoading(btn, false);
+      analyzeBtn.disabled = false;
     }
   };
 

@@ -325,11 +325,26 @@
         </div>
 
         <div style="margin-top:14px">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
             <label class="field-label" for="agContent" style="margin:0">Nội dung bài học</label>
-            <span class="char-counter" id="agCharCount">0 ký tự</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="badge badge-neutral hide" id="agFitBadge"></span>
+              <span class="char-counter" id="agCharCount">0 ký tự</span>
+            </div>
           </div>
           <textarea id="agContent" placeholder="Dán giáo án, slide bài giảng, ghi chú học tập hoặc đề cương vào đây…"></textarea>
+        </div>
+
+        <!-- Smart Auto-Chunk Bar for very long textbooks (>110K chars) -->
+        <div class="chunk-panel hide" id="agChunksBar">
+          <div class="chunk-head">
+            <div>
+              <strong id="agChunkTitle">Giáo trình dài — đã tự động chia nhỏ để đọc đủ 100%</strong>
+              <span id="agChunkSub">Chọn từng phần để phân tích hoặc chạy tự động lần lượt tất cả các phần (mỗi phần tạo thành 1 màn chơi riêng).</span>
+            </div>
+            <button type="button" class="btn btn-amber btn-sm" id="bAnalyzeAllParts">Phân tích tất cả các phần</button>
+          </div>
+          <div class="chunk-pills" id="agChunkPills"></div>
         </div>
 
         <div class="dropzone" id="dropzone">
