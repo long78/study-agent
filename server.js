@@ -228,9 +228,13 @@ async function analyzeWithClaude(subject, lesson) {
   return normalizeAnalysis(out);
 }
 
+function deepseekKey() {
+  return envKey('DEEPSEEK_API_KEY') || envKey('DEEPSEEK_KEY') || null;
+}
+
 // --- DeepSeek (nạp tối thiểu $2, context 128K token, output tối đa 8K token) ---
 async function analyzeWithDeepSeek(subject, lesson) {
-  const key = envKey('DEEPSEEK_API_KEY');
+  const key = deepseekKey();
   if (!key) throw new Error('No DEEPSEEK_API_KEY');
   const model = envKey('DEEPSEEK_MODEL') || 'deepseek-chat';
   // 128K token tiếng Việt ≈ 180.000–220.000 ký tự an toàn (dư chỗ cho output 8K token)
@@ -525,7 +529,7 @@ const api = {
     // Chỉ thử các provider thực sự đã cấu hình key/URL.
     // Thứ tự ưu tiên: DeepSeek → Groq → OpenAI → Ollama → OpenRouter → Claude → Gemini → Local
     const providers = [];
-    if (envKey('DEEPSEEK_API_KEY')) providers.push({ name: 'DeepSeek', fn: () => analyzeWithDeepSeek(subject, lesson) });
+    if (deepseekKey()) providers.push({ name: 'DeepSeek', fn: () => analyzeWithDeepSeek(subject, lesson) });
     if (envKey('GROQ_API_KEY')) providers.push({ name: 'Groq', fn: () => analyzeWithGroq(subject, lesson) });
     if (envKey('OPENAI_API_KEY')) providers.push({ name: 'OpenAI', fn: () => analyzeWithOpenAI(subject, lesson) });
     if (envKey('OLLAMA_BASE')) providers.push({ name: 'Ollama', fn: () => analyzeWithOllama(subject, lesson) });
@@ -542,6 +546,10 @@ const api = {
         console.log(`[FALLBACK][${p.name}]`, e.message);
         errors.push(`${p.name}: ${e.message}`);
       }
+    }
+    if (data && errors.length) {
+      data.tips = data.tips || [];
+      data.tips.unshift('Lưu ý chuyển dự phòng: ' + errors.join(' | ') + ' → đã tự chuyển sang ' + (data.engine || 'AI dự phòng') + '.');
     }
     if (!data) {
       data = localAnalysis(lesson, subject);
@@ -654,7 +662,7 @@ async function handler(req, res) {
     //   /api/quiz (POST)  /api/practice/:id (POST)  /api/progress (GET)
     //   /api/schedule (GET)  /api/schedule/reminder (POST)
     const p = pathname.replace('/api/', '').split('/').filter(Boolean);
-    const noAuth = new Set(['signup', 'login']);
+    const noAuth = new Set(['signup', 'login', 'health']);
     let user = null;
     if (!noAuth.has(p[0])) {
       try {
@@ -669,6 +677,17 @@ async function handler(req, res) {
       }
     }
     const handlers = {
+      'health': () => {
+        const configured = [];
+        if (deepseekKey()) configured.push('DeepSeek');
+        if (envKey('GROQ_API_KEY')) configured.push('Groq');
+        if (envKey('OPENAI_API_KEY')) configured.push('OpenAI');
+        if (envKey('OLLAMA_BASE')) configured.push('Ollama');
+        if (envKey('OPENROUTER_API_KEY')) configured.push('OpenRouter');
+        if (envKey('ANTHROPIC_API_KEY')) configured.push('Claude');
+        if (geminiKey()) configured.push('Gemini');
+        return { ok: true, data: { active: configured[0] || 'Local', configured } };
+      },
       'signup': (req, user, body) => api.signup(req, body),
       'login': (req, user, body) => api.login(req, body),
       'me': (req, user) => api.me(req, user),
