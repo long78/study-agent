@@ -210,6 +210,68 @@ async function analyzeWithClaude(subject, lesson) {
   return normalizeAnalysis(out);
 }
 
+// --- DeepSeek (nạp tối thiểu $2, siêu rẻ, mạnh Toán/Lý/Hóa & tiếng Việt) ---
+async function analyzeWithDeepSeek(subject, lesson) {
+  const key = envKey('DEEPSEEK_API_KEY');
+  if (!key) throw new Error('No DEEPSEEK_API_KEY');
+  const model = envKey('DEEPSEEK_MODEL') || 'deepseek-chat';
+  const prompt = await buildPrompt(subject, lesson);
+  const res = await fetch('https://api.deepseek.com/chat/completions', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: 'Bạn là máy phân tích bài học. Luôn trả về đúng một JSON hợp lệ, không kèm văn bản khác.' },
+        { role: 'user', content: prompt },
+      ],
+      response_format: { type: 'json_object' },
+      temperature: 0.3,
+      max_tokens: 4000,
+    }),
+    signal: AbortSignal.timeout(45000),
+  });
+  if (!res.ok) throw new Error('DeepSeek HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
+  const data = await res.json();
+  const raw = data.choices?.[0]?.message?.content || '';
+  const m = raw.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('DeepSeek trả về không phải JSON: ' + raw.slice(0, 200));
+  const out = JSON.parse(m[0]);
+  out.engine = 'deepseek:' + model;
+  return normalizeAnalysis(out);
+}
+
+// --- OpenAI (gpt-4.1-mini / gpt-4o-mini) ---
+async function analyzeWithOpenAI(subject, lesson) {
+  const key = envKey('OPENAI_API_KEY');
+  if (!key) throw new Error('No OPENAI_API_KEY');
+  const model = envKey('OPENAI_MODEL') || 'gpt-4.1-mini';
+  const prompt = await buildPrompt(subject, lesson);
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: 'Bạn là máy phân tích bài học. Luôn trả về đúng một JSON hợp lệ, không kèm văn bản khác.' },
+        { role: 'user', content: prompt },
+      ],
+      response_format: { type: 'json_object' },
+      temperature: 0.3,
+      max_tokens: 4000,
+    }),
+    signal: AbortSignal.timeout(45000),
+  });
+  if (!res.ok) throw new Error('OpenAI HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
+  const data = await res.json();
+  const raw = data.choices?.[0]?.message?.content || '';
+  const m = raw.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('OpenAI trả về không phải JSON: ' + raw.slice(0, 200));
+  const out = JSON.parse(m[0]);
+  out.engine = 'openai:' + model;
+  return normalizeAnalysis(out);
+}
+
 // --- Groq (free tier không cần thẻ, rất nhanh, tự xoay model nếu gặp 429) ---
 async function analyzeWithGroq(subject, lesson) {
   const key = envKey('GROQ_API_KEY');
@@ -437,9 +499,11 @@ const api = {
     const subject = { name: lesson.sname, aim_score: lesson.aim_score, format: lesson.format, exam_date: lesson.exam_date };
     let data;
     // Chỉ thử các provider thực sự đã cấu hình key/URL.
-    // Thứ tự ưu tiên: Groq (free, nhanh) → Ollama (local) → OpenRouter (free tier) → Claude → Gemini → Local
+    // Thứ tự ưu tiên: DeepSeek → Groq → OpenAI → Ollama → OpenRouter → Claude → Gemini → Local
     const providers = [];
+    if (envKey('DEEPSEEK_API_KEY')) providers.push({ name: 'DeepSeek', fn: () => analyzeWithDeepSeek(subject, lesson) });
     if (envKey('GROQ_API_KEY')) providers.push({ name: 'Groq', fn: () => analyzeWithGroq(subject, lesson) });
+    if (envKey('OPENAI_API_KEY')) providers.push({ name: 'OpenAI', fn: () => analyzeWithOpenAI(subject, lesson) });
     if (envKey('OLLAMA_BASE')) providers.push({ name: 'Ollama', fn: () => analyzeWithOllama(subject, lesson) });
     if (envKey('OPENROUTER_API_KEY')) providers.push({ name: 'OpenRouter', fn: () => analyzeWithOpenRouter(subject, lesson) });
     if (envKey('ANTHROPIC_API_KEY')) providers.push({ name: 'Claude', fn: () => analyzeWithClaude(subject, lesson) });
@@ -631,7 +695,9 @@ module.exports = handler;
 if (require.main === module) {
   const server = http.createServer(handler);
   db.ensureReady().then(() => server.listen(PORT, () => {
-    const active = envKey('GROQ_API_KEY') ? 'Groq'
+    const active = envKey('DEEPSEEK_API_KEY') ? 'DeepSeek'
+      : envKey('GROQ_API_KEY') ? 'Groq'
+      : envKey('OPENAI_API_KEY') ? 'OpenAI'
       : envKey('OLLAMA_BASE') ? 'Ollama'
       : envKey('OPENROUTER_API_KEY') ? 'OpenRouter'
       : envKey('ANTHROPIC_API_KEY') ? 'Claude'
