@@ -103,6 +103,24 @@ function localAnalysis(lesson, subject) {
   };
 }
 
+function fitContentForLimit(content, maxChars) {
+  const s = String(content || '');
+  if (!maxChars || s.length <= maxChars) return { text: s, trimmed: false };
+  // Chia đều thành 10 lát cắt trải dài từ đầu đến cuối tài liệu để không bỏ sót các chương cuối
+  const slices = 10;
+  const perSlice = Math.floor((maxChars - 500) / slices);
+  const step = Math.floor(s.length / slices);
+  const parts = [];
+  for (let i = 0; i < slices; i++) {
+    const start = i * step;
+    parts.push(s.slice(start, start + perSlice));
+  }
+  return {
+    text: parts.join('\n\n[... lược bớt phần lặp giữa các đoạn do tài liệu vượt quá giới hạn context ...]\n\n'),
+    trimmed: true,
+  };
+}
+
 async function buildPrompt(subject, lesson) {
   return `Bạn là gia sư ôn thi. Hãy đọc và phân tích TOÀN BỘ nội dung bài học bên dưới, không bỏ sót phần nào, để học sinh đạt mục tiêu ${subject.aim_score || 8}/10, hình thức thi “${subject.format}”, ngày thi ${subject.exam_date || 'chưa rõ'}.` +
     ` Trả về CHÍNH XÁC một JSON có các trường: ` +
@@ -210,12 +228,14 @@ async function analyzeWithClaude(subject, lesson) {
   return normalizeAnalysis(out);
 }
 
-// --- DeepSeek (nạp tối thiểu $2, siêu rẻ, mạnh Toán/Lý/Hóa & tiếng Việt) ---
+// --- DeepSeek (nạp tối thiểu $2, context 128K token, output tối đa 8K token) ---
 async function analyzeWithDeepSeek(subject, lesson) {
   const key = envKey('DEEPSEEK_API_KEY');
   if (!key) throw new Error('No DEEPSEEK_API_KEY');
   const model = envKey('DEEPSEEK_MODEL') || 'deepseek-chat';
-  const prompt = await buildPrompt(subject, lesson);
+  // 128K token tiếng Việt ≈ 180.000–220.000 ký tự an toàn (dư chỗ cho output 8K token)
+  const fitted = fitContentForLimit(lesson.content, 180000);
+  const prompt = await buildPrompt(subject, { ...lesson, content: fitted.text });
   const res = await fetch('https://api.deepseek.com/chat/completions', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
@@ -227,9 +247,9 @@ async function analyzeWithDeepSeek(subject, lesson) {
       ],
       response_format: { type: 'json_object' },
       temperature: 0.3,
-      max_tokens: 4000,
+      max_tokens: 8000,
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(55000),
   });
   if (!res.ok) throw new Error('DeepSeek HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
   const data = await res.json();
@@ -238,7 +258,11 @@ async function analyzeWithDeepSeek(subject, lesson) {
   if (!m) throw new Error('DeepSeek trả về không phải JSON: ' + raw.slice(0, 200));
   const out = JSON.parse(m[0]);
   out.engine = 'deepseek:' + model;
-  return normalizeAnalysis(out);
+  const norm = normalizeAnalysis(out);
+  if (fitted.trimmed) {
+    norm.tips.unshift('Tài liệu rất dài (>180.000 ký tự) nên hệ thống đã tự động lấy mẫu trải đều từ đầu đến cuối để vừa khung 128K token của DeepSeek. Để AI hỏi sâu từng chi tiết nhỏ nhất, bạn nên tách theo từng 2–3 chương mỗi lần phân tích.');
+  }
+  return norm;
 }
 
 // --- OpenAI (gpt-4.1-mini / gpt-4o-mini) ---
