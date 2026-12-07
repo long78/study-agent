@@ -3,626 +3,611 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>StudyAgent — Nền tảng ôn tập với AI</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%235b6cff'/%3E%3Ctext x='50' y='68' font-size='52' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.7/gsap.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
-<script>if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
+<meta name="theme-color" content="#06090f">
+<title>StudyAgent — Không gian ôn tập thông minh với AI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2314e2c6'/%3E%3Cstop offset='100%25' stop-color='%230ea5e9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='24' fill='url(%23g)'/%3E%3Cpath d='M50 22 L76 37 L76 63 L50 78 L24 63 L24 37 Z' fill='none' stroke='%23041318' stroke-width='7' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='50' r='9' fill='%23041318'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<style>
-/* ============ Design (tham khảo StudyStream): nen sang, mau mat,
-   card tron goc, pill tab, ring tién do ============ */
-:root{
-  --bg:#f6f7fb; --card:#ffffff; --ink:#171a25; --sub:#6b7185;
-  --line:#e8eaf1; --primary:#5b6cff; --primary-soft:#eef0ff;
-  --teal:#12b8a6; --teal-soft:#e4f8f5; --rose:#ff5d8f; --rose-soft:#ffe9f1;
-  --amber:#ffb24d; --amber-soft:#fff3e2; --violet:#8a6bff; --violet-soft:#f0ecff;
-  --red:#ef4444; --green:#16a34a;
-  --shadow:0 1px 2px rgba(23,26,37,.05),0 10px 30px rgba(23,26,37,.07);
-  --ease:cubic-bezier(.23,1,.32,1); /* ease-out manh (emil) */
-}
-*{box-sizing:border-box;margin:0}
-body{background:var(--bg);color:var(--ink);font:15px/1.6 'Be Vietnam Pro',system-ui,sans-serif;min-height:100vh}
-button{font:inherit;cursor:pointer;border:0;transition:transform .15s var(--ease)} /* emil: phan hoi khi bam */
-button:active{transform:scale(.97)}
-input,select,textarea{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;width:100%;outline:none;transition:border-color .15s var(--ease),box-shadow .15s var(--ease)}
-input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
-textarea{min-height:120px;resize:vertical}
-label{display:block;font-size:12.5px;font-weight:600;color:var(--sub);margin:0 0 5px}
-
-/* --- Header (Style StudyStream: logo ben trai, nav giua, action ben phai) --- */
-header{position:sticky;top:0;z-index:20;background:rgba(246,247,251,.85);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.hwrap{max-width:1080px;margin:0 auto;display:flex;align-items:center;gap:16px;padding:14px 20px}
-.logo{font-weight:800;font-size:17px}
-.logo b{color:var(--primary)}
-nav{display:flex;gap:4px;margin-left:8px}
-nav a{font-size:13.5px;font-weight:600;color:var(--sub);padding:7px 12px;border-radius:999px;text-decoration:none;transition:color .15s var(--ease),background .15s var(--ease)}
-nav a:hover{color:var(--ink);background:var(--primary-soft)}
-.hspace{flex:1}
-.chip{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;background:var(--card);border:1px solid var(--line);padding:7px 14px;border-radius:999px}
-.chip .star{color:var(--amber)}
-.btn{background:var(--primary);color:#fff;font-weight:700;padding:11px 22px;border-radius:12px;box-shadow:0 2px 0 rgba(23,26,37,.06)}
-.btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line);box-shadow:none}
-.btn.tiny{padding:6px 12px;font-size:12px;border-radius:9px}
-.wrap{max-width:1080px;margin:0 auto;padding:26px 20px 60px}
-.screen{display:none}
-.screen.on{display:block}
-h1.page{font-size:26px;font-weight:800;letter-spacing:-.3px}
-p.page-sub{color:var(--sub);margin:4px 0 20px}
-.grid{display:grid;gap:14px}
-.g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
-.g3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:var(--shadow)}
-.card h3{font-size:15px;font-weight:700;margin-bottom:10px}
-.card .lead{font-size:13px;color:var(--sub)}
-.tag{display:inline-block;font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px}
-.tag.t-essay{background:var(--violet-soft);color:var(--violet)}
-.tag.t-mcq{background:var(--teal-soft);color:var(--teal)}
-.tag.t-practice{background:var(--amber-soft);color:#c77b1e}
-.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:130px}
-.msg{font-size:13px;min-height:20px;margin-top:8px;font-weight:500}
-.msg.err{color:var(--red)}.msg.ok{color:var(--green)}
-.hide{display:none!important}
-
-/* --- Man hinh dang nhap --- */
-.auth-wrap{max-width:430px;margin:48px auto;background:var(--card);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);padding:28px}
-.auth-wrap h1{font-size:22px;font-weight:800}
-.auth-wrap p{color:var(--sub);font-size:13.5px;margin:4px 0 18px}
-.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px;margin-bottom:16px}
-.seg button{flex:1;padding:9px;border-radius:9px;font-weight:700;font-size:13.5px;color:var(--sub);background:transparent}
-.seg button.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
-
-/* --- Tab chuan (pill, giua man hinh nhug StudyStream) --- */
-.tabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:10px 0 24px}
-.tab{padding:10px 18px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--sub);font-weight:700;font-size:14px;transition:all .15s var(--ease)}
-.tab:hover{color:var(--ink);transform:translateY(-1px)}
-.tab.on{background:var(--ink);color:#fff;border-color:var(--ink);box-shadow:var(--shadow)}
-
-/* --- Timer (focus room nhug StudyStream) --- */
-.timerbox{position:fixed;right:18px;bottom:18px;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:14px;width:190px}
-.timerbox .t{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
-.timerbox .l{font-size:11px;font-weight:700;color:var(--sub);text-transform:uppercase;letter-spacing:.6px;margin-bottom:2px}
-.timerbox .b{display:flex;gap:6px;margin-top:10px}
-.timerbox .b button{flex:1}
-
-/* --- Trac nghiem --- */
-.q{border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0;background:var(--bg)}
-.q p{font-weight:600}
-.opt{display:flex;gap:10px;align-items:center;padding:9px 12px;border:1px solid var(--line);border-radius:11px;margin:7px 0;background:var(--card);font-size:14px;transition:border-color .15s var(--ease)}
-.opt.sel{border-color:var(--primary);background:var(--primary-soft)}
-.opt.ok{border-color:var(--green);background:#f0fdf4}
-.opt.bad{border-color:var(--red);background:#fef2f2}
-.opt input{width:auto}
-
-/* --- Mon choi / tien do --- */
-.bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden}
-.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--primary),var(--teal));width:0;border-radius:6px}
-.checkrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);font-size:14px}
-.checkrow:last-child{border:0}
-.dot{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}
-.dot.on{background:var(--green)}
-.pill{font-size:11px;font-weight:700;border:1px solid var(--line);padding:3px 10px;border-radius:999px;color:var(--sub)}
-.pill.hot{border-color:var(--red);color:var(--red);background:#fef2f2}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(16px);background:var(--ink);color:#fff;padding:12px 20px;border-radius:14px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;box-shadow:var(--shadow);z-index:50}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-</style>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.7/gsap.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js" defer></script>
+<script src="/scene3d.js" defer></script>
+<script src="/app.js" defer></script>
 </head>
 <body>
 
-<header class="hide" id="hdr">
-  <div class="hwrap">
-    <div class="logo">Study<b>Agent</b></div>
-    <nav>
-      <a href="#" data-t="dash">Môn học</a>
-      <a href="#" data-t="agent">AI Agent</a>
-      <a href="#" data-t="sched">Lịch thi</a>
-      <a href="#" data-t="stages">Màn chơi</a>
-      <a href="#" data-t="prog">Tiến độ</a>
+<!-- Ambient & Interactive 3D WebGL Layer -->
+<div class="ambient-mesh" aria-hidden="true"></div>
+<canvas id="bg3d" aria-hidden="true"></canvas>
+<div class="ambient-noise" aria-hidden="true"></div>
+<div id="confettiLayer" aria-hidden="true"></div>
+
+<!-- ==================== TOP FLOATING HEADER ==================== -->
+<header class="topbar hide" id="hdr">
+  <div class="topbar-inner">
+    <a href="#" class="brand" data-nav="dash">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round">
+          <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/>
+          <circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none"/>
+        </svg>
+      </span>
+      <span>Study<b>Agent</b></span>
+    </a>
+
+    <nav class="nav-rail" aria-label="Điều hướng chính">
+      <button class="nav-item on" data-nav="dash">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span>Môn học</span>
+      </button>
+      <button class="nav-item" data-nav="agent">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="M12 18v4"/><path d="m4.93 4.93 2.83 2.83"/><path d="m16.24 16.24 2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><path d="m4.93 19.07 2.83-2.83"/><path d="m16.24 7.76 2.83-2.83"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>AI Agent</span>
+      </button>
+      <button class="nav-item" data-nav="sched">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>
+        <span>Lịch thi</span>
+      </button>
+      <button class="nav-item" data-nav="stages">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span>Màn chơi</span>
+      </button>
+      <button class="nav-item" data-nav="prog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+        <span>Tiến độ</span>
+      </button>
     </nav>
-    <div class="hspace"></div>
-    <span class="chip"><span class="star">★</span> <span id="hudPts">0</span> điểm</span>
-    <button class="btn ghost tiny" id="btnLogout">Thoát</button>
+
+    <div class="topbar-right">
+      <div class="hud-pill" title="Tổng điểm tích lũy">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span class="pts-val" id="hudPts">0</span>
+        <span>XP</span>
+      </div>
+      <div class="user-badge" id="userBadge">
+        <span class="user-avatar" id="userAvatar">S</span>
+        <span id="userName">Học viên</span>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="btnLogout">Thoát</button>
+    </div>
   </div>
 </header>
 
-<!-- ===== DANG NHAP / TAO TAI KHOAN ===== -->
-<div class="screen on" id="scrAuth">
-  <div class="auth-wrap">
-    <h1>Chào mừng bạn 👋</h1>
-    <p>Nền tảng ôn tập có AI phân tích bài học, vẽ lộ trình và chấm điểm tiến độ.</p>
-    <div class="seg">
-      <button class="on" id="segLogin">Đăng nhập</button>
-      <button id="segSignup">Tạo tài khoản</button>
+<!-- Mobile Bottom Navigation Dock -->
+<nav class="mobile-dock hide" id="mobileDock" aria-label="Điều hướng di động">
+  <button class="on" data-nav="dash">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+    <span>Môn học</span>
+  </button>
+  <button data-nav="agent">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg>
+    <span>AI Agent</span>
+  </button>
+  <button data-nav="sched">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+    <span>Lịch thi</span>
+  </button>
+  <button data-nav="stages">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+    <span>Màn chơi</span>
+  </button>
+  <button data-nav="prog">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+    <span>Tiến độ</span>
+  </button>
+</nav>
+
+<!-- ==================== AUTH SCREEN ==================== -->
+<section class="screen on" id="scrAuth">
+  <div class="auth-shell">
+    <div class="auth-showcase">
+      <div class="eyebrow">
+        <span class="pulse-dot"></span>
+        <span>StudyAgent 3D · Trợ lý ôn thi AI</span>
+      </div>
+
+      <div class="auth-hero-copy">
+        <h1>Biến giáo trình dài thành <span class="grad">lộ trình sắc nét</span></h1>
+        <p>Tải file PDF, Word hoặc dán ghi chú — AI tách chương, rút kiến thức cốt lõi, tạo bộ câu hỏi trắc nghiệm và gamify quá trình ôn thi của bạn.</p>
+        <div class="feature-pills">
+          <div class="fpill">
+            <b>Phân tích đa định dạng</b>
+            <span>Đọc trực tiếp .pdf, .docx, .md, .txt</span>
+          </div>
+          <div class="fpill">
+            <b>Quiz &amp; Lộ trình riêng</b>
+            <span>Căn chỉnh theo mục tiêu điểm &amp; ngày thi</span>
+          </div>
+          <div class="fpill">
+            <b>Màn chơi &amp; Pomodoro</b>
+            <span>Chinh phục từng bài nhận thưởng XP</span>
+          </div>
+        </div>
+      </div>
     </div>
-    <div class="hide" id="fName"><label>Họ tên</label><input id="au" placeholder="Ví dụ: Nguyễn Văn A" style="margin-bottom:10px"></div>
-    <label>Email</label><input id="ae" type="email" placeholder="ban@truong.edu.vn" style="margin-bottom:10px">
-    <label>Mật khẩu</label><input id="ap" type="password" placeholder="Tối thiểu 6 ký tự">
-    <div class="msg err" id="authMsg"></div>
-    <button class="btn" id="bAuth" style="width:100%;margin-top:14px">Đăng nhập</button>
-    <p style="font-size:12px;color:var(--sub);margin-top:14px;text-align:center">
-      AI phân tích tự động dùng biến môi trường (khuyến nghị GROQ_API_KEY hoặc OPENROUTER_API_KEY khi deploy Vercel; hỗ trợ cả Claude/Gemini). Chưa có key sẽ chạy ở chế độ cơ bản.
-    </p>
+
+    <div class="card-3d auth-card" data-tilt="true" data-tilt-max="4.5">
+      <div class="auth-card-head">
+        <h2 id="authHeading">Chào mừng trở lại</h2>
+        <p id="authSub">Đăng nhập để tiếp tục lộ trình ôn tập của bạn.</p>
+      </div>
+
+      <div class="seg-switch" role="tablist">
+        <button type="button" class="on" id="segLogin" role="tab" aria-selected="true">Đăng nhập</button>
+        <button type="button" id="segSignup" role="tab" aria-selected="false">Tạo tài khoản</button>
+      </div>
+
+      <form id="authForm" class="form-stack" novalidate>
+        <div class="field-group hide" id="fName">
+          <label class="field-label" for="au">Họ và tên</label>
+          <input id="au" autocomplete="name" placeholder="Ví dụ: Nguyễn Minh Anh">
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="ae">Email</label>
+          <input id="ae" type="email" autocomplete="email" placeholder="ban@truong.edu.vn" required>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="ap">Mật khẩu</label>
+          <div class="pass-wrap">
+            <input id="ap" type="password" autocomplete="current-password" placeholder="Tối thiểu 6 ký tự" required>
+            <button type="button" class="pass-toggle" id="togglePass" aria-label="Hiện hoặc ẩn mật khẩu">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="msg err" id="authMsg"></div>
+
+        <button type="submit" class="btn btn-primary btn-full" id="bAuth">
+          <span>Đăng nhập vào không gian học</span>
+        </button>
+      </form>
+
+      <p class="auth-footnote">
+        Hỗ trợ tự động Groq, OpenRouter, Claude &amp; Gemini qua biến môi trường. Chưa cấu hình API key vẫn hoạt động đầy đủ ở chế độ phân tích cục bộ.
+      </p>
+    </div>
   </div>
-</div>
+</section>
 
-<!-- ===== MAIN ===== -->
-<div class="screen" id="scrMain">
-  <div class="wrap">
-    <div class="tabs" id="tabs">
-      <button class="tab on" data-s="dash">Môn học</button>
-      <button class="tab" data-s="agent">AI Agent</button>
-      <button class="tab" data-s="sched">Lịch thi</button>
-      <button class="tab" data-s="stages">Màn chơi</button>
-      <button class="tab" data-s="prog">Tiến độ</button>
-    </div>
+<!-- ==================== MAIN WORKSPACE ==================== -->
+<main class="screen" id="scrMain">
+  <div class="workspace">
 
-    <!-- MON HOC -->
-    <div id="s-dash">
-      <h1 class="page">Môn học của bạn</h1>
-      <p class="page-sub">Chọn hình thức thi để AI điều hướng cách phân tích · đặt mục tiêu điểm và ngày thi.</p>
-      <div class="grid g2">
-        <div class="card" style="grid-column:1/-1">
-          <h3>Danh sách môn</h3>
+    <!-- ===== 1. MÔN HỌC ===== -->
+    <section id="s-dash" class="view-panel">
+      <div class="page-hero">
+        <div>
+          <h1>Không gian môn học</h1>
+          <p>Thiết lập hình thức thi, mục tiêu điểm và ngày thi để AI cá nhân hóa độ khó và tiến độ ôn tập.</p>
+        </div>
+        <button class="btn btn-primary" id="btnQuickAgent">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>Phân tích bài học mới</span>
+        </button>
+      </div>
+
+      <!-- KPI Bento Strip -->
+      <div class="kpi-strip">
+        <div class="card-3d kpi-card" data-tilt="true" data-tilt-max="5">
+          <div class="kpi-label"><span>Môn đang ôn</span><span style="color:var(--accent)">●</span></div>
+          <div class="kpi-value" id="kpiSubs">0</div>
+          <div class="kpi-sub">Đã cấu hình hình thức thi</div>
+        </div>
+        <div class="card-3d kpi-card" data-tilt="true" data-tilt-max="5">
+          <div class="kpi-label"><span>Điểm XP tích lũy</span><span style="color:var(--amber)">★</span></div>
+          <div class="kpi-value" id="kpiPts" style="color:var(--amber)">0</div>
+          <div class="kpi-sub" id="kpiRank">Hạng: Khởi hành</div>
+        </div>
+        <div class="card-3d kpi-card" data-tilt="true" data-tilt-max="5">
+          <div class="kpi-label"><span>Màn hoàn thành</span><span style="color:var(--emerald)">✓</span></div>
+          <div class="kpi-value" id="kpiCleared">0/0</div>
+          <div class="kpi-sub">Phân tích · Quiz · Thực hành</div>
+        </div>
+        <div class="card-3d kpi-card" data-tilt="true" data-tilt-max="5">
+          <div class="kpi-label"><span>Kỳ thi gần nhất</span><span style="color:var(--coral)">◷</span></div>
+          <div class="kpi-value" id="kpiNextExam">—</div>
+          <div class="kpi-sub" id="kpiNextExamName">Chưa đặt ngày thi</div>
+        </div>
+      </div>
+
+      <div class="bento-grid bento-main-side">
+        <div class="card-3d">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="card-icon">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              </span>
+              <span>Danh sách môn học</span>
+            </div>
+            <span class="badge badge-neutral mono" id="subCountBadge">0 môn</span>
+          </div>
           <div id="subList"></div>
         </div>
-        <div class="card">
-          <h3>Thêm môn mới</h3>
-          <div class="row" style="flex-direction:column;gap:10px">
-            <div><label>Tên môn</label><input id="ns" placeholder="Ví dụ: Toán 12"></div>
-            <div class="row">
-              <div><label>Hình thức thi</label>
-                <select id="nf">
-                  <option value="essay">Tự luận</option>
-                  <option value="mcq">Trắc nghiệm</option>
-                  <option value="practice">Thực hành</option>
-                </select></div>
-              <div><label>Mục tiêu điểm (1–10)</label><input id="na" type="number" min="1" max="10" value="8"></div>
-            </div>
-            <div><label>Ngày thi (để đếm ngược)</label><input id="nd" type="date"></div>
-          </div>
-          <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
-            <button class="btn" id="bAddSub">Thêm môn</button>
-            <span class="msg" id="subMsg" style="margin:0"></span>
-          </div>
-        </div>
-      </div>
-      <!-- Hop thoai AI hoi muc tieu (hién khi chua co muc tieu) -->
-      <div class="card hide" id="aimAsk" style="border-color:var(--primary);background:var(--primary-soft)">
-        <h3>🤖 AI hỏi bạn:</h3>
-        <p class="lead" style="margin-bottom:10px">Mục tiêu điểm môn nào? AI sẽ vẽ lộ trình theo đó.</p>
-        <div class="row">
-          <div><label>Môn</label><select id="aimSub"></select></div>
-          <div><label>Điểm mục tiêu</label><input id="aimVal" type="number" min="1" max="10" value="8"></div>
-        </div>
-        <div style="margin-top:12px"><button class="btn tiny" id="bAim">Cất mục tiêu</button></div>
-      </div>
-    </div>
 
-    <!-- AI AGENT -->
-    <div id="s-agent" class="hide">
-      <h1 class="page">AI Agent</h1>
-      <p class="page-sub">Dán nội dung bài học — AI phân tích thành kiến thức cần nắm, câu hỏi, bài tập, lộ trình và mẹo.</p>
-      <div class="card">
-        <div class="row">
-          <div><label>Môn học</label><select id="agSub"></select></div>
-          <div><label>Tên bài học</label><input id="agTitle" placeholder="Ví dụ: Bài 3 — Đạo hàm"></div>
-        </div>
-        <div style="margin-top:12px"><label>Nội dung bài học</label>
-          <textarea id="agContent" placeholder="Dán giáo án, ghi chú bài, hoặc đề bài vào đây…"></textarea></div>
-        <div style="margin-top:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-          <button class="btn" id="bAnalyze">✨ Phân tích bằng AI</button>
-          <label class="btn tiny ghost" style="cursor:pointer">📄 Tải giáo án<input id="agFile" type="file" accept=".txt,.md,.pdf,.docx" style="display:none"></label>
-          <span class="msg" id="agMsg" style="margin:0"></span>
-        </div>
-      </div>
-      <div id="agResult" class="hide">
-        <div class="grid g2" style="margin-top:16px">
-          <div class="card" style="grid-column:1/-1"><h3>📚 Chia theo chương</h3><div id="agChap"></div></div>
-          <div class="card"><h3>📌 Kiến thức cần nắm</h3><ul id="agKnow" style="padding-left:18px;font-size:14px"></ul></div>
-          <div class="card"><h3>✏️ Bài tập thực hành</h3><ol id="agPrac" style="padding-left:18px;font-size:14px"></ol>
-            <button class="btn tiny ghost" id="bPrac" style="margin-top:12px">Đã hoàn thành (+20đ)</button></div>
-          <div class="card" style="grid-column:1/-1"><h3>🗺️ Lộ trình ôn tập</h2><div id="agRoad"></div></div>
-          <div class="card" style="grid-column:1/-1"><h3>💡 Mẹo từ AI</h3><ul id="agTips" style="padding-left:18px;font-size:14px"></ul></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- LICH THI -->
-    <div id="s-sched" class="hide">
-      <h1 class="page">Lịch thi &amp; Nhắc nhở</h1>
-      <p class="page-sub">Các sự kiện sắp tới — ngày thi và mốc ôn tập của bạn.</p>
-      <div class="grid g2">
-        <div class="card">
-          <h3>📅 Sự kiện sắp tới</h3>
-          <div id="schedList"><p class="lead">Chưa có lịch thi nào.</p></div>
-        </div>
-        <div class="card">
-          <h3>Thêm nhắc nhở</h3>
-          <div class="row" style="flex-direction:column;gap:10px">
-            <div><label>Tiêu đề</label><input id="rT" placeholder="Ví dụ: Mở đề Toán"></div>
-            <div class="row">
-              <div><label>Ngày</label><input id="rD" type="date"></div>
-              <div><label>Ghi chú</label><input id="rN" placeholder="Tự chuẩn bị…"></div>
+        <div class="card-3d">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="card-icon sky">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </span>
+              <span>Thêm môn mới</span>
             </div>
           </div>
-          <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
-            <button class="btn" id="bAddR">Thêm</button>
-            <span class="msg" id="rMsg" style="margin:0"></span>
+          <div class="form-stack">
+            <div>
+              <label class="field-label" for="ns">Tên môn học</label>
+              <input id="ns" placeholder="Ví dụ: Giải tích 1, Toán 12, Triết học…">
+            </div>
+
+            <div>
+              <label class="field-label">Hình thức thi</label>
+              <input type="hidden" id="nf" value="essay">
+              <div class="format-pills" id="formatPills">
+                <button type="button" class="format-pill on" data-fmt="essay">Tự luận</button>
+                <button type="button" class="format-pill" data-fmt="mcq">Trắc nghiệm</button>
+                <button type="button" class="format-pill" data-fmt="practice">Thực hành</button>
+              </div>
+            </div>
+
+            <div>
+              <label class="field-label" for="na">Mục tiêu điểm (1 – 10)</label>
+              <div class="range-wrap">
+                <input id="na" type="range" min="1" max="10" step="0.5" value="8">
+                <span class="range-badge" id="naVal">8.0</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="field-label" for="nd">Ngày thi (để đếm ngược)</label>
+              <input id="nd" type="date">
+            </div>
+
+            <div style="display:flex;gap:10px;align-items:center;margin-top:4px">
+              <button class="btn btn-primary" id="bAddSub" style="flex:1">Thêm môn học</button>
+            </div>
+            <div class="msg" id="subMsg"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- AI Goal Prompt Banner -->
+      <div class="card-3d aim-banner hide" id="aimAsk">
+        <div class="card-head" style="margin-bottom:10px">
+          <div class="card-title">
+            <span class="card-icon">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+            </span>
+            <span>AI đề xuất thiết lập mục tiêu điểm</span>
+          </div>
+        </div>
+        <p style="font-size:13.5px;color:var(--ink-sub);margin-bottom:14px">Một số môn chưa có điểm mục tiêu. Đặt mục tiêu để AI điều chỉnh chiều sâu kiến thức và lộ trình ôn tập phù hợp.</p>
+        <div class="form-row" style="align-items:end">
+          <div>
+            <label class="field-label" for="aimSub">Chọn môn học</label>
+            <select id="aimSub"></select>
+          </div>
+          <div style="display:flex;gap:10px;align-items:end">
+            <div style="flex:1">
+              <label class="field-label" for="aimVal">Điểm mục tiêu (1–10)</label>
+              <input id="aimVal" type="number" min="1" max="10" step="0.5" value="8">
+            </div>
+            <button class="btn btn-primary" id="bAim">Lưu mục tiêu</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 2. AI AGENT ===== -->
+    <section id="s-agent" class="view-panel hide">
+      <div class="page-hero">
+        <div>
+          <h1>AI Agent Studio</h1>
+          <p>Dán nội dung hoặc kéo thả giáo án (.pdf, .docx, .md, .txt) — AI tự động tách chương, tạo câu hỏi trắc nghiệm, bài tập và lộ trình ôn thi.</p>
+        </div>
+      </div>
+
+      <div class="card-3d">
+        <div class="form-row">
+          <div>
+            <label class="field-label" for="agSub">Môn học</label>
+            <select id="agSub"></select>
+          </div>
+          <div>
+            <label class="field-label" for="agTitle">Tên bài học / Chương</label>
+            <input id="agTitle" placeholder="Ví dụ: Chương 3 — Đạo hàm &amp; Ứng dụng">
+          </div>
+        </div>
+
+        <div style="margin-top:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <label class="field-label" for="agContent" style="margin:0">Nội dung bài học</label>
+            <span class="char-counter" id="agCharCount">0 ký tự</span>
+          </div>
+          <textarea id="agContent" placeholder="Dán giáo án, slide bài giảng, ghi chú học tập hoặc đề cương vào đây…"></textarea>
+        </div>
+
+        <div class="dropzone" id="dropzone">
+          <div class="dropzone-info">
+            <span class="card-icon sky">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </span>
+            <div>
+              <strong id="dropTitle">Kéo thả tài liệu hoặc chọn file từ máy</strong>
+              <span>Hỗ trợ .pdf, .docx, .md, .txt — giữ nguyên toàn bộ nội dung khi gửi AI</span>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer">
+              <span>Chọn tệp tin</span>
+              <input id="agFile" type="file" accept=".txt,.md,.pdf,.docx" style="display:none">
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm hide" id="btnClearContent">Xóa nội dung</button>
+          </div>
+        </div>
+
+        <div class="agent-toolbar">
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-primary" id="bAnalyze">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>Phân tích bằng AI (+10 XP)</span>
+            </button>
+            <span class="msg" id="agMsg"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Analyzing Neural Pulse State -->
+      <div class="ai-loader hide" id="aiLoader" role="status" aria-live="polite">
+        <div class="ai-orb"><div class="ai-orb-core"></div></div>
+        <div>
+          <h4>AI đang đọc hiểu cấu trúc bài học…</h4>
+          <p>Đang tách chương, chắt lọc kiến thức trọng tâm, sinh câu hỏi trắc nghiệm và vẽ lộ trình ôn thi tối ưu.</p>
+        </div>
+      </div>
+
+      <!-- Analysis Results -->
+      <div id="agResult" class="hide" style="margin-top:20px">
+        <div class="bento-grid bento-2">
+          <div class="card-3d span-all">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                </span>
+                <span>Phân tích theo chương &amp; Quiz tương tác</span>
+              </div>
+              <span class="badge badge-mcq" id="agEngineBadge">AI Ready</span>
+            </div>
+            <div id="agChap"></div>
+          </div>
+
+          <div class="card-3d">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon sky">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+                </span>
+                <span>Kiến thức cốt lõi cần nắm</span>
+              </div>
+            </div>
+            <ul id="agKnow" class="styled-list"></ul>
+          </div>
+
+          <div class="card-3d" style="display:flex;flex-direction:column;justify-content:space-between;gap:16px">
+            <div>
+              <div class="card-head">
+                <div class="card-title">
+                  <span class="card-icon amber">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                  </span>
+                  <span>Bài tập thực hành</span>
+                </div>
+              </div>
+              <ol id="agPrac" class="styled-list"></ol>
+            </div>
+            <button class="btn btn-amber btn-full" id="bPrac">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>Đánh dấu đã hoàn thành thực hành (+20 XP)</span>
+            </button>
+          </div>
+
+          <div class="card-3d span-all">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon emerald">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                </span>
+                <span>Lộ trình ôn tập đề xuất</span>
+              </div>
+            </div>
+            <div id="agRoad" class="roadmap-timeline"></div>
+          </div>
+
+          <div class="card-3d span-all">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon amber">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
+                </span>
+                <span>Mẹo ôn thi &amp; Ghi chú từ AI</span>
+              </div>
+            </div>
+            <ul id="agTips" class="styled-list"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 3. LỊCH THI ===== -->
+    <section id="s-sched" class="view-panel hide">
+      <div class="page-hero">
+        <div>
+          <h1>Lịch thi &amp; Nhắc nhở</h1>
+          <p>Theo dõi đếm ngược từng kỳ thi và tạo các cột mốc ôn luyện quan trọng để không bỏ lỡ deadline.</p>
+        </div>
+      </div>
+
+      <div id="examSpotlight" class="exam-spotlight hide"></div>
+
+      <div class="bento-grid bento-main-side">
+        <div class="card-3d">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="card-icon amber">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+              </span>
+              <span>Sự kiện sắp tới</span>
+            </div>
+            <span class="badge badge-neutral mono" id="schedCountBadge">0 sự kiện</span>
+          </div>
+          <div id="schedList"></div>
+        </div>
+
+        <div class="card-3d">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="card-icon coral">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              </span>
+              <span>Thêm nhắc nhở mới</span>
+            </div>
+          </div>
+          <div class="form-stack">
+            <div>
+              <label class="field-label" for="rT">Tiêu đề nhắc nhở</label>
+              <input id="rT" placeholder="Ví dụ: Làm đề thi thử Giải tích">
+            </div>
+            <div>
+              <label class="field-label" for="rD">Ngày thực hiện</label>
+              <input id="rD" type="date">
+            </div>
+            <div>
+              <label class="field-label" for="rN">Ghi chú thêm</label>
+              <input id="rN" placeholder="Chuẩn bị đề năm trước, bấm giờ 90 phút…">
+            </div>
+            <button class="btn btn-amber btn-full" id="bAddR">Lưu nhắc nhở</button>
+            <div class="msg" id="rMsg"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 4. MÀN CHƠI ===== -->
+    <section id="s-stages" class="view-panel hide">
+      <div class="page-hero">
+        <div>
+          <h1>Bản đồ màn chơi</h1>
+          <p>Mỗi bài học là một nhiệm vụ 3 chặng: Phân tích → Quiz → Thực hành. Hoàn tất cả 3 để thanh chương và nhận thưởng <strong>+50 XP</strong>.</p>
+        </div>
+      </div>
+
+      <div id="stageList" class="stages-grid"></div>
+    </section>
+
+    <!-- ===== 5. TIẾN ĐỘ ===== -->
+    <section id="s-prog" class="view-panel hide">
+      <div class="page-hero">
+        <div>
+          <h1>Bảng tổng kết tiến độ</h1>
+          <p>Theo dõi tổng điểm XP, tỷ lệ thanh chương và trạng thái chi tiết của từng bài học.</p>
+        </div>
+      </div>
+
+      <div class="card-3d progress-hero" data-tilt="true" data-tilt-max="3.5">
+        <div class="ring-box">
+          <svg viewBox="0 0 120 120">
+            <defs>
+              <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#14e2c6"/>
+                <stop offset="55%" stop-color="#38bdf8"/>
+                <stop offset="100%" stop-color="#fbbf24"/>
+              </linearGradient>
+            </defs>
+            <circle class="ring-track" cx="60" cy="60" r="50"/>
+            <circle class="ring-val" id="progRing" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"/>
+          </svg>
+          <div class="ring-center">
+            <strong id="progPct">0%</strong>
+            <span>Hoàn tất</span>
+          </div>
+        </div>
+
+        <div style="width:100%">
+          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:10px">
+            <div>
+              <span class="badge badge-gold" id="progRankBadge" style="margin-bottom:8px">Hạng: Khởi hành</span>
+              <div style="display:flex;align-items:baseline;gap:8px">
+                <span class="mono" style="font-size:40px;font-weight:800;line-height:1" id="totPts">0</span>
+                <span style="font-size:13px;font-weight:700;color:var(--amber);letter-spacing:0.06em">TỔNG ĐIỂM XP</span>
+              </div>
+            </div>
+            <div style="font-size:13.5px;color:var(--ink-sub)" id="barNote">Chưa có màn chơi nào.</div>
+          </div>
+          <div class="stage-bar" style="height:10px"><i id="barAll" style="width:0%"></i></div>
+        </div>
+      </div>
+
+      <div class="card-3d">
+        <div class="card-head">
+          <div class="card-title">
+            <span class="card-icon emerald">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            </span>
+            <span>Chi tiết từng bài học</span>
+          </div>
+        </div>
+        <div id="progList"></div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<!-- ==================== FLOATING 3D POMODORO DOCK ==================== -->
+<aside class="focus-dock minimized hide" id="timer" aria-label="Đồng hồ tập trung Pomodoro">
+  <div class="focus-head" id="tHead">
+    <div class="focus-status">
+      <span class="pulse-dot" id="tPulse" style="animation:none;opacity:0.45"></span>
+      <span id="tLabel">Tập trung</span>
+      <span class="focus-mini-time" id="tMiniTime">25:00</span>
+    </div>
+    <button type="button" class="btn btn-ghost btn-xs" id="tMinBtn" aria-label="Thu gọn hoặc mở rộng đồng hồ" title="Thu gọn / Mở rộng">
+      <svg class="focus-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+  </div>
+
+  <div class="focus-body">
+    <div class="focus-ring-wrap">
+      <div class="focus-ring">
+        <svg viewBox="0 0 64 64">
+          <circle cx="32" cy="32" r="27" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="5"/>
+          <circle id="tRing" cx="32" cy="32" r="27" fill="none" stroke="#14e2c6" stroke-width="5" stroke-linecap="round" stroke-dasharray="169.65" stroke-dashoffset="0"/>
+        </svg>
+      </div>
+      <div>
+        <div class="focus-time" id="tTime">25:00</div>
+        <div class="focus-modes">
+          <button type="button" class="focus-mode-btn on" data-pomo="1500">25p Học</button>
+          <button type="button" class="focus-mode-btn" data-pomo="300">5p Nghỉ</button>
         </div>
       </div>
     </div>
 
-    <!-- MAN CHOI -->
-    <div id="s-stages" class="hide">
-      <h1 class="page">Màn chơi</h1>
-      <p class="page-sub">Mỗi bài học là một màn: phân tích → quiz → thực hành. Hoàn đủ 3 phần để thanh chương màn chơi (+50đ thưởng).</p>
-      <div class="grid g2"><div id="stageList" style="grid-column:1/-1"><p class="lead">Chưa có màn chơi nào — tạo bài học ở tab AI Agent.</p></div></div>
-    </div>
-
-    <!-- TIEN DO -->
-    <div id="s-prog" class="hide">
-      <h1 class="page">Tiến độ</h1>
-      <p class="page-sub">Theo dõi điểm số và mức hoàn thành từng bài học.</p>
-      <div class="card" style="margin-bottom:16px">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
-          <div><div style="font-size:34px;font-weight:800" id="totPts">0</div>
-            <div style="font-size:12px;color:var(--sub);font-weight:700">TỔNG ĐIỂM</div></div>
-          <div style="flex:1;min-width:220px">
-            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--sub)">MÀN ĐÃ THANH CHƯƠNG</div>
-            <div class="bar" style="margin-top:6px"><i id="barAll"></i></div>
-            <div style="font-size:12px;color:var(--sub)" id="barNote">Chưa có màn chơi.</div>
-          </div>
-        </div>
-      </div>
-      <div class="card"><h3>Check tiến độ từng bài</h3><div id="progList"><p class="lead">Chưa có dữ liệu.</p></div></div>
+    <div class="focus-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="tToggle">Bắt đầu</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="tReset">Đặt lại</button>
     </div>
   </div>
-</div>
+</aside>
 
-<!-- Focus timer nho (Pomodoro 25/5 nhug StudyStream focus room) -->
-<div class="timerbox hide" id="timer">
-  <div class="l" id="tLabel">Tập trung</div>
-  <div class="t" id="tTime">25:00</div>
-  <div class="b">
-    <button class="btn tiny" id="tToggle">Bắt đầu</button>
-    <button class="btn ghost tiny" id="tReset">Đặt lại</button>
-  </div>
-</div>
+<!-- Toast Notification -->
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<div class="toast" id="toast"></div>
-
-<script>
-/* ================= API ================= */
-const token = () => localStorage.getItem('sa_token');
-async function api(path, opts = {}) {
-  const r = await fetch('/api/' + path, {
-    method: opts.method || (opts.body ? 'POST' : 'GET'),
-    headers: { 'Authorization': 'Bearer ' + (token() || ''), 'Content-Type': 'application/json' },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!j.ok) throw new Error(j.error || ('HTTP ' + r.status));
-  return j.data;
-}
-function $(id) { return document.getElementById(id); }
-function v(id) { return $(id).value.trim(); }
-function msg(id, s, ok) { const el = $(id); el.textContent = s || ''; el.className = 'msg ' + (s ? (ok ? 'ok' : 'err') : ''); }
-function toast(s) {
-  const t = $('toast'); t.textContent = s;
-  gsap.killTweensOf(t);
-  gsap.to(t, { autoAlpha: 1, y: 0, duration: .35, ease: 'power2.out' });
-  gsap.to(t, { autoAlpha: 0, y: 16, duration: .3, delay: 2.2, ease: 'power2.in' });
-}
-
-/* ================= DANG NHAP / TAO TAI KHOAN ================= */
-let mode = 'login';
-function setMode(m) {
-  mode = m;
-  $('segLogin').classList.toggle('on', m === 'login');
-  $('segSignup').classList.toggle('on', m === 'signup');
-  $('fName').classList.toggle('hide', m === 'login');
-  $('bAuth').textContent = m === 'login' ? 'Đăng nhập' : 'Tạo tài khoản';
-}
-$('segLogin').onclick = () => setMode('login');
-$('segSignup').onclick = () => setMode('signup');
-$('bAuth').onclick = async () => {
-  const body = mode === 'login'
-    ? { email: v('ae'), password: v('ap') }
-    : { name: v('au'), email: v('ae'), password: v('ap') };
-  try {
-    const d = await api(mode, { body });
-    localStorage.setItem('sa_token', d.token); window._user = d.user;
-    toast(mode === 'signup' ? 'Tạo tài khoản thành công!' : 'Chào mừng trở lại!');
-    enterMain();
-  } catch (e) { msg('authMsg', e.message); }
-};
-$('btnLogout').onclick = async () => {
-  try { await api('logout', {}); } catch {}
-  localStorage.removeItem('sa_token'); location.reload();
-};
-function enterMain() {
-  $('scrAuth').classList.remove('on'); $('scrMain').classList.add('on');
-  $('hdr').classList.remove('hide'); $('timer').classList.remove('hide');
-  $('who')?.textContent; refreshAll();
-}
-
-/* ================= TABS (pill + neu chuyen man, emil: 350ms, khoc thao tac) ================= */
-function showTab(s) {
-  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.s === s));
-  document.querySelectorAll('nav a').forEach(x => x.style.background = x.dataset.t === s ? 'var(--primary-soft)' : '');
-  document.querySelectorAll('[id^="s-"]').forEach(el => el.classList.add('hide'));
-  const sec = $('s-' + s); sec.classList.remove('hide');
-  gsap.fromTo(sec.children, { autoAlpha: 0, y: 12 },
-    { autoAlpha: 1, y: 0, duration: .35, stagger: .05, ease: 'power2.out', immediateRender: false, overwrite: true });
-  if (s === 'sched') loadSchedule();
-  if (s === 'stages') loadStages();
-  if (s === 'prog') loadProgress();
-}
-document.querySelectorAll('.tab').forEach(t => t.onclick = () => showTab(t.dataset.s));
-document.querySelectorAll('nav a').forEach(a => a.onclick = (e) => { e.preventDefault(); showTab(a.dataset.t); });
-
-/* ================= MON HOC ================= */
-async function refreshAll() {
-  const subs = await api('subjects');
-  renderSubjects(subs);
-  $('agSub').innerHTML = subs.map(s => `<option value="${s.id}">${s.name} (${fmtF(s.format)})</option>`).join('')
-    || '<option value="">Chưa có môn — thêm trước</option>';
-  $('aimSub').innerHTML = subs.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
-  // Hien hop thoai "AI hoi muc tieu" neu co mon chua co muc tieu
-  const noAim = subs.filter(s => !s.aim_score);
-  $('aimAsk').classList.toggle('hide', !noAim.length);
-  const hud = await api('progress').then(d => d.total).catch(() => 0);
-  $('hudPts').textContent = hud;
-}
-const fmtF = f => ({ essay: 'Tự luận', mcq: 'Trắc nghiệm', practice: 'Thực hành' }[f] || f);
-function renderSubjects(subs) {
-  const el = $('subList');
-  if (!subs.length) { el.innerHTML = '<p class="lead">Chưa có môn học nào.</p>'; return; }
-  el.innerHTML = subs.map(s => `
-    <div class="checkrow" style="border:0;padding:10px 0">
-      <b style="min-width:130px">${s.name}</b>
-      <span class="tag t-${s.format}">${fmtF(s.format)}</span>
-      ${s.aim_score ? `<span class="pill">Mục tiêu ${s.aim_score}/10</span>` : `<span class="pill" style="border-color:var(--primary);color:var(--primary)">Chưa đặt mục tiêu</span>`}
-      ${s.daysToExam != null ? `<span class="pill ${s.daysToExam <= 3 ? 'hot' : ''}">Thi còn ${s.daysToExam} ngày</span>` : ''}
-      <span style="flex:1"></span>
-      <button class="btn ghost tiny" data-del="${s.id}">Xóa</button>
-    </div>`).join('');
-  el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    await api('subjects/' + b.dataset.del, { method: 'DELETE' });
-    refreshAll(); toast('Đã xóa môn.');
-  });
-}
-$('bAddSub').onclick = async () => {
-  try {
-    await api('subjects', { body: { name: v('ns'), format: v('nf'), aimScore: Number(v('na')) || null, examDate: v('nd') || null } });
-    msg('subMsg', 'Đã thêm môn.', true); refreshAll();
-  } catch (e) { msg('subMsg', e.message); }
-};
-$('bAim').onclick = async () => {
-  try {
-    await api('subjects/' + v('aimSub'), { method: 'PUT', body: { aimScore: Number(v('aimVal')) || 8 } });
-    toast('Đã đặt mục tiêu — AI sẽ vẽ lộ trình theo điểm đó.');
-    refreshAll();
-  } catch (e) { toast(e.message); }
-};
-
-/* ================= AI AGENT ================= */
-let agFullText = ''; // toan bo noi dung file da nap — textarea chi de xem, phan tich gui du phan
-$('agContent').addEventListener('input', () => agFullText = '');
-$('agFile').onchange = async (ev) => {
-  const f = ev.target.files[0]; if (!f) return;
-  const m = $('agMsg'); m.className = 'msg';
-  const ext = f.name.split('.').pop().toLowerCase();
-  try {
-    let text = '';
-    if (ext === 'txt' || ext === 'md') text = await f.text();
-    else if (ext === 'pdf' && window.pdfjsLib) {
-      const pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
-      for (let i = 1; i <= pdf.numPages; i++) {
-        const page = await pdf.getPage(i);
-        const content = await page.getTextContent();
-        text += content.items.map(it => it.str).join(' ') + '\n';
-      }
-    }
-    else if (ext === 'docx' && window.mammoth)
-      text = (await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() })).value;
-    else { m.textContent = 'Định dạng chưa hỗ trợ: .txt, .md, .pdf, .docx'; m.className = 'msg err'; return; }
-    if (!text.trim()) { m.textContent = 'Không đọc được nội dung file.'; m.className = 'msg err'; return; }
-    const ta = $('agContent'); ta.value = agFullText = text.trim(); ta.style.height = 'auto';
-    if (!v('agTitle')) $('agTitle').value = f.name.replace(/\.[^.]+$/, '');
-    m.textContent = 'Đã nạp “' + f.name + '” (' + text.length + ' ký tự) — phân tích sẽ dùng TOÀN BỘ nội dung này.';
-    m.className = 'msg ok';
-  } catch (e) { m.textContent = 'Lỗi đọc file: ' + e.message; m.className = 'msg err'; }
-  ev.target.value = '';
-};
-$('bAnalyze').onclick = async () => {
-  const content = agFullText || v('agContent');
-  if (!v('agTitle') || !content) return toast('Thiếu tên bài học hoặc nội dung.');
-  let subId = Number($('agSub').value);
-  if (!subId) {
-    // Sinh vien moi: khong can them mon truoc — tu tao mon co ten la bai hoc
-    const cr = await api('subjects', { body: { name: v('agTitle'), format: 'essay' } });
-    subId = cr.id; await refreshAll();
-    $('agSub').value = String(subId);
-  }
-  const m = $('agMsg'); m.textContent = 'AI đang phân tích…'; m.className = 'msg';
-  let lessonId, data;
-  try {
-    const a = await api('lessons', { body: { subjectId: subId, title: v('agTitle'), content } });
-    lessonId = a.id;
-    data = await api('lessons/' + lessonId + '/analyze', {});
-  } catch (e) { m.textContent = e.message; m.className = 'msg err'; return; }
-  m.textContent = '';
-  renderAnalysis(data, lessonId);
-  $('agResult').classList.remove('hide');
-  gsap.fromTo('#agResult .card', { autoAlpha: 0, y: 14 },
-    { autoAlpha: 1, y: 0, duration: .4, stagger: .07, ease: 'power2.out', immediateRender: false });
-  $('hudPts').textContent = (Number($('hudPts').textContent) || 0) + 10;
-  toast('+10đ: Đã phân tích bài học!');
-  $('bPrac').onclick = async () => {
-    const r = await api('practice/' + lessonId, {});
-    toast(r.bonus ? '★ Thanh chương màn chơi! +50đ thưởng!' : '+20đ: Thực hành!');
-    loadStages(); loadProgress();
-  };
-};
-function renderAnalysis(d, lessonId) {
-  const chs = d.chapters || [];
-  $('agChap').innerHTML = chs.length ? chs.map((c, ci) => `
-    <div style="border-left:3px solid var(--primary);padding:8px 0 8px 14px;margin:10px 0">
-      <b>${ci + 1}. ${c.title}</b>
-      <div style="font-size:13px;color:var(--sub);margin-top:6px"><b>Kiến thức:</b><br>${(c.knowledge || []).map(k => '• ' + k).join('<br>') || '—'}</div>
-      <div style="font-size:13px;color:var(--sub);margin-top:6px"><b>Dạng luyện:</b><br>${(c.drills || []).map(k => '• ' + k).join('<br>') || '—'}</div>
-      <div class="chapQuiz" data-ci="${ci}" style="margin-top:10px"></div>
-    </div>`).join('') : '<p class="lead">—</p>';
-  // index global = cum qua cac chuong, de tra /api/quiz (dm theo mcqs da flatten)
-  let base = 0;
-  document.querySelectorAll('.chapQuiz').forEach((wrap, ci) => {
-    const qs = chs[ci].quiz || [];
-    wrap.innerHTML = qs.length ? '' : '<p style="font-size:13px;color:var(--sub)">Chưa có câu hỏi chương này.</p>';
-    qs.forEach((q, j) => {
-      const i = base + j;
-      const div = document.createElement('div');
-      div.className = 'q';
-      div.innerHTML = `<p style="margin:8px 0 4px">${j + 1}/${qs.length}. ${q.q}</p>` +
-        q.options.map((o, oi) => `
-          <label class="opt" data-oi="${oi}"><input type="radio" name="q${i}" value="${oi}"> <span>${o}</span></label>`).join('') +
-        `<div style="display:flex;gap:8px;align-items:center;margin-top:8px">
-          <button class="btn tiny" data-q="${i}">Gửi đáp án</button><span class="msg" id="qMsg${i}" style="margin:0"></span></div>`;
-      wrap.appendChild(div);
-      div.querySelectorAll('input[type=radio]').forEach(r => r.onchange = () =>
-        div.querySelectorAll('.opt').forEach(o => o.classList.toggle('sel', o.querySelector('input').checked)));
-      div.querySelector('[data-q]').onclick = async () => {
-        const sel = div.querySelector('input[name=q' + i + ']:checked');
-        if (!sel) return toast('Chọn một đáp án trước.');
-        const r = await api('quiz', { body: { lessonId, index: i, choice: Number(sel.value) } });
-        div.querySelectorAll('.opt').forEach(o => {
-          const oi = Number(o.dataset.oi);
-          if (oi === r.answer) o.classList.add('ok');
-          else if (oi === Number(sel.value) && !r.correct) o.classList.add('bad');
-        });
-        msg('qMsg' + i, r.correct ? 'Đúng! +15đ.' : 'Chưa đúng — đáp án đúng đã tô xanh.', r.correct);
-        loadStages(); loadProgress();
-      };
-    });
-    base += qs.length;
-  });
-  $('agKnow').innerHTML = (d.knowledge || []).map(k => `<li>${k}</li>`).join('') || '<li>—</li>';
-  $('agPrac').innerHTML = (d.practice || []).map(p => `<li>${p}</li>`).join('') || '<li>—</li>';
-  $('agTips').innerHTML = (d.tips || []).map(t => `<li>${t}</li>`).join('') || '<li>—</li>';
-  $('agRoad').innerHTML = (d.roadmap || []).map(r => `
-    <div style="margin:10px 0">
-      <b>Bước ${r.phase}: ${r.title}</b> <span class="pill">${r.est || ''}</span>
-      <div style="font-size:13px;color:var(--sub)">${(r.items || []).map(i => '• ' + i).join('<br>')}</div>
-    </div>`).join('') || '<p class="lead">—</p>';
-}
-
-/* ================= LICH THI ================= */
-async function loadSchedule() {
-  const d = await api('schedule');
-  const el = $('schedList');
-  const items = [];
-  d.exams.forEach(s => items.push({ when: s.exam_date, title: 'Thi ' + s.name + (s.aim_score ? ' (mục tiêu ' + s.aim_score + '/10)' : ''), sub: null }));
-  d.reminders.forEach(r => items.push({ when: r.rdate, title: r.title, sub: r.note }));
-  if (!items.length) { el.innerHTML = '<p class="lead">Chưa có lịch thi nào.</p>'; return; }
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  el.innerHTML = items.map(x => {
-    const days = Math.ceil((new Date(x.when) - today) / 86400000);
-    const hot = days >= 0 && days <= 3;
-    return `<div class="checkrow">
-      <span class="dot ${hot ? 'on' : ''}" style="${hot ? 'background:var(--red)' : ''}"></span>
-      <b style="min-width:100px">${x.when}</b>
-      <span style="flex:1">${x.title}${x.sub ? ` — <i style="color:var(--sub)">${x.sub}</i>` : ''}</span>
-      <span class="pill ${hot ? 'hot' : ''}">${days >= 0 ? 'Còn ' + days + ' ngày' : 'Đã qua'}</span>
-    </div>`;
-  }).join('');
-}
-$('bAddR').onclick = async () => {
-  try {
-    await api('schedule/reminder', { body: { title: v('rT'), rdate: v('rD'), note: v('rN') } });
-    msg('rMsg', 'Đã thêm.', true); loadSchedule();
-  } catch (e) { msg('rMsg', e.message); }
-};
-
-/* ================= MAN CHOI ================= */
-async function loadStages() {
-  const d = await api('progress');
-  const el = $('stageList');
-  if (!d.lessons.length) { el.innerHTML = '<p class="lead">Chưa có màn chơi — tạo bài học ở tab AI Agent.</p>'; return; }
-  el.innerHTML = d.lessons.map(l => {
-    const f = l.flags, done = [f.analyze, f.quiz, f.practice].filter(Boolean).length;
-    return `<div class="card" style="margin-bottom:12px">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <b>${l.title}</b>
-        <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-          <span class="pill">${l.sname}</span>
-          ${f.stage_complete ? '<span class="pill hot" style="border-color:var(--amber);color:var(--amber);background:var(--amber-soft)">★ Đã thanh chương +50đ</span>' : ''}
-        </span>
-      </div>
-      <div class="bar" style="margin:10px 0"><i style="width:${done / 3 * 100}%"></i></div>
-      <div style="display:flex;gap:16px;font-size:13px;color:var(--sub);flex-wrap:wrap">
-        <span><span class="dot ${f.analyze ? 'on' : ''}"></span> Phân tích</span>
-        <span><span class="dot ${f.quiz ? 'on' : ''}"></span> Quiz</span>
-        <span><span class="dot ${f.practice ? 'on' : ''}"></span> Thực hành</span>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-/* ================= TIEN DO ================= */
-async function loadProgress() {
-  const d = await api('progress');
-  $('hudPts').textContent = d.total;
-  $('totPts').textContent = d.total;
-  const n = d.lessons.length, done = d.lessons.filter(l => l.flags.stage_complete).length;
-  $('barAll').style.width = (n ? done / n * 100 : 0) + '%';
-  $('barNote').textContent = n ? done + '/' + n + ' màn chơi đã thanh chương' : 'Chưa có màn chơi.';
-  $('progList').innerHTML = d.lessons.length ? d.lessons.map(l => {
-    const f = l.flags;
-    return `<div class="checkrow">
-      <b style="min-width:150px">${l.title}</b><span class="pill">${l.sname}</span>
-      <span style="flex:1;text-align:right;font-size:13px">
-        ${f.analyze ? '✅' : '⬜'} Phân tích&nbsp;&nbsp;${f.quiz ? '✅' : '⬜'} Quiz&nbsp;&nbsp;${f.practice ? '✅' : '⬜'} Thực hành
-        ${f.stage_complete ? ' <b style="color:var(--amber)">★</b>' : ''}
-      </span>
-    </div>`;
-  }).join('') : '<p class="lead">Chưa có dữ liệu tiến độ.</p>';
-}
-
-/* ================= FOCUS TIMER (Pomodoro nho) ================= */
-let tSec = 25 * 60, tOn = false, tId = null;
-function paintT() {
-  $('tTime').textContent = String(Math.floor(tSec / 60)).padStart(2, '0') + ':' + String(tSec % 60).padStart(2, '0');
-  $('tLabel').textContent = tOn ? (tSec > 0 ? 'Đang tập trung' : 'Hơi nghỉ') : 'Sẵn sàng';
-}
-function tick() {
-  if (tSec <= 0) { tOn = false; clearInterval(tId); tSec = 5 * 60; toast('⏰ Hết giờ tập trung — nghỉ 5 phút!'); paintT(); return; }
-  tSec--; paintT();
-}
-$('tToggle').onclick = () => {
-  tOn = !tOn;
-  $('tToggle').textContent = tOn ? 'Tạm dừng' : (tSec === 25 * 60 ? 'Bắt đầu' : 'Tiếp tục');
-  if (tOn) tId = setInterval(tick, 1000); else clearInterval(tId);
-  paintT();
-};
-$('tReset').onclick = () => { tOn = false; clearInterval(tId); tSec = 25 * 60; $('tToggle').textContent = 'Bắt đầu'; paintT(); };
-
-/* ================= INTRO + reduced motion (emil: gsap.matchMedia) ================= */
-const mm = gsap.matchMedia();
-mm.add('(prefers-reduced-motion: no-preference)', () => {
-  gsap.fromTo('.auth-wrap', { autoAlpha: 0, y: 18, scale: .98 },
-    { autoAlpha: 1, y: 0, scale: 1, duration: .5, ease: 'power2.out' }); // emil: khong scale(0)
-});
-mm.add('(prefers-reduced-motion: reduce)', () => {});
-
-/* ================= BOOT ================= */
-(async () => {
-  if (!token()) return;
-  try { const u = await api('me'); window._user = u.user; enterMain(); }
-  catch { /* phiên hết hạn: về màn đăng nhập */ }
-})();
-</script>
 </body>
 </html>
