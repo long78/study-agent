@@ -117,40 +117,72 @@ async function buildPrompt(subject, lesson) {
 function envKey(name) {
   return (process.env[name] || '').trim() || null;
 }
+function geminiKeys() {
+  const raw = envKey('GEMINI_API_KEY');
+  if (raw) return raw.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+  try {
+    const f = fs.readFileSync(path.join(__dirname, 'gemini-key.txt'), 'utf8').trim();
+    return f ? f.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean) : [];
+  } catch { return []; }
+}
 function geminiKey() {
-  const k = envKey('GEMINI_API_KEY');
-  if (k) return k;
-  try { return fs.readFileSync(path.join(__dirname, 'gemini-key.txt'), 'utf8').trim() || null; } catch { return null; }
+  return geminiKeys()[0] || null;
 }
 async function analyzeWithGemini(subject, lesson) {
-  const key = geminiKey();
-  if (!key) throw new Error('No GEMINI_API_KEY');
-  const model = envKey('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
+  const keys = geminiKeys();
+  if (!keys.length) throw new Error('No GEMINI_API_KEY');
+  const preferred = envKey('GEMINI_MODEL');
+  const models = [...new Set([
+    ...(preferred ? preferred.split(/[\s,;]+/).filter(Boolean) : []),
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemini-flash-lite-latest',
+    'gemini-3-flash-preview',
+    'gemini-flash-latest',
+  ])];
   const prompt = await buildPrompt(subject, lesson);
   const body = JSON.stringify({
-      systemInstruction: { parts: [{ text: 'Bạn là máy phân tích bài học. Luôn trả về đúng một JSON hợp lệ, không kèm văn bản khác.' }] },
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
-    });
-  console.log('[GEMINI-DEBUG] model=' + model + ' promptLen=' + prompt.length);
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-    body,
+    systemInstruction: { parts: [{ text: 'Bạn là máy phân tích bài học. Luôn trả về đúng một JSON hợp lệ, không kèm văn bản khác.' }] },
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
   });
-  if (!res.ok) throw new Error('Gemini HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
-  const data = await res.json();
-  const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-  const raw = parts.map(p => p.text || '').join('').replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
-  let out;
-  try { out = JSON.parse(raw); }
-  catch (_) {
-    const m = raw.match(/\{[\s\S]*\}/);
-    if (!m) throw new Error('AI trả về không phải JSON: ' + raw.slice(0, 200));
-    out = JSON.parse(m[0]);
+
+  let lastErr = null;
+  for (const key of keys) {
+    for (const model of models) {
+      try {
+        console.log('[GEMINI-DEBUG] model=' + model + ' promptLen=' + prompt.length);
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+          body,
+          signal: AbortSignal.timeout(28000),
+        });
+        if (!res.ok) {
+          const errText = (await res.text()).slice(0, 200);
+          lastErr = new Error(`Gemini (${model}) HTTP ${res.status}: ${errText}`);
+          if (res.status === 429 || res.status === 404 || res.status === 503) continue;
+          throw lastErr;
+        }
+        const data = await res.json();
+        const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+        const raw = parts.map(p => p.text || '').join('').replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+        let out;
+        try { out = JSON.parse(raw); }
+        catch (_) {
+          const m = raw.match(/\{[\s\S]*\}/);
+          if (!m) throw new Error('AI trả về không phải JSON: ' + raw.slice(0, 200));
+          out = JSON.parse(m[0]);
+        }
+        out.engine = 'gemini:' + model;
+        return normalizeAnalysis(out);
+      } catch (e) {
+        lastErr = e;
+        if (/429|404|503|timeout|abort/i.test(String(e.message))) continue;
+      }
+    }
   }
-  out.engine = 'gemini';
-  return normalizeAnalysis(out);
+  throw lastErr || new Error('Gemini không phản hồi');
 }
 
 async function analyzeWithClaude(subject, lesson) {
@@ -178,34 +210,53 @@ async function analyzeWithClaude(subject, lesson) {
   return normalizeAnalysis(out);
 }
 
-// --- Groq (free tier, rất nhanh) ---
+// --- Groq (free tier không cần thẻ, rất nhanh, tự xoay model nếu gặp 429) ---
 async function analyzeWithGroq(subject, lesson) {
   const key = envKey('GROQ_API_KEY');
   if (!key) throw new Error('No GROQ_API_KEY');
-  const model = envKey('GROQ_MODEL') || 'llama-3.3-70b-versatile';
+  const preferred = envKey('GROQ_MODEL');
+  const models = [...new Set([
+    ...(preferred ? preferred.split(/[\s,;]+/).filter(Boolean) : []),
+    'llama-3.3-70b-versatile',
+    'llama-3.1-8b-instant',
+  ])];
   const prompt = await buildPrompt(subject, lesson);
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: 'Bạn là máy phân tích bài học. Luôn trả về đúng một JSON hợp lệ, không kèm văn bản khác.' },
-        { role: 'user', content: prompt },
-      ],
-      response_format: { type: 'json_object' },
-      temperature: 0.3,
-      max_tokens: 4000,
-    }),
-  });
-  if (!res.ok) throw new Error('Groq HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
-  const data = await res.json();
-  const raw = data.choices?.[0]?.message?.content || '';
-  const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error('Groq trả về không phải JSON: ' + raw.slice(0, 200));
-  const out = JSON.parse(m[0]);
-  out.engine = 'groq';
-  return normalizeAnalysis(out);
+  let lastErr = null;
+  for (const model of models) {
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: 'Bạn là máy phân tích bài học. Luôn trả về đúng một JSON hợp lệ, không kèm văn bản khác.' },
+            { role: 'user', content: prompt },
+          ],
+          response_format: { type: 'json_object' },
+          temperature: 0.3,
+          max_tokens: 4000,
+        }),
+        signal: AbortSignal.timeout(28000),
+      });
+      if (!res.ok) {
+        lastErr = new Error(`Groq (${model}) HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+        if (res.status === 429 || res.status === 404 || res.status === 503) continue;
+        throw lastErr;
+      }
+      const data = await res.json();
+      const raw = data.choices?.[0]?.message?.content || '';
+      const m = raw.match(/\{[\s\S]*\}/);
+      if (!m) throw new Error('Groq trả về không phải JSON: ' + raw.slice(0, 200));
+      const out = JSON.parse(m[0]);
+      out.engine = 'groq:' + model;
+      return normalizeAnalysis(out);
+    } catch (e) {
+      lastErr = e;
+      if (/429|404|503|timeout|abort/i.test(String(e.message))) continue;
+    }
+  }
+  throw lastErr || new Error('Groq không phản hồi');
 }
 
 // --- Ollama (local, free hoàn toàn) ---
@@ -409,6 +460,9 @@ const api = {
       if (errors.length) {
         const joined = errors.join(' | ');
         const tips = ['Lỗi gọi AI (' + joined + ') — đang dùng nền local tạm thời.'];
+        if (/429|quota/i.test(joined)) {
+          tips.push('API AI đang tạm chạm hạn mức miễn phí (429). Không cần thẻ ngân hàng: bạn có thể tạo GROQ_API_KEY miễn phí tại console.groq.com/keys rồi thêm vào Vercel → Settings → Environment Variables (hoặc dán nhiều GEMINI_API_KEY cách nhau bằng dấu phẩy).');
+        }
         if (/User location is not supported/i.test(joined)) {
           tips.push('Server đang ở vùng không được Google Gemini API hỗ trợ. Cách khắc phục nhanh: thêm GROQ_API_KEY (miễn phí tại console.groq.com/keys) hoặc OPENROUTER_API_KEY vào Environment Variables, hoặc chọn region US (như iad1 trên Vercel).');
         }
