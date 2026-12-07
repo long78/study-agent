@@ -556,10 +556,17 @@ async function handler(req, res) {
     return;
   }
 
-  // --- File tung (cho local dev; tren Vercel folder public/ duoc phuc vu qua CDN) ---
+  // --- File tung (cho local dev va Vercel Serverless Node File Trace) ---
+  const STATIC_ASSETS = {
+    '/': path.join(PUB, 'index.html'),
+    '/index.html': path.join(PUB, 'index.html'),
+    '/styles.css': path.join(PUB, 'styles.css'),
+    '/scene3d.js': path.join(PUB, 'scene3d.js'),
+    '/app.js': path.join(PUB, 'app.js'),
+  };
   let file = pathname === '/' ? '/index.html' : pathname;
   if (!file.match(/\.(html|js|css|png|svg)$/)) { res.writeHead(404); return res.end('Không tìm thấy'); }
-  const full = path.join(PUB, path.normalize(file).replace(/^([.][.][\/\\])+/, ''));
+  const full = STATIC_ASSETS[file] || path.join(PUB, path.normalize(file).replace(/^([.][.][\/\\])+/, ''));
   if (!full.startsWith(PUB) || !fs.existsSync(full)) { res.writeHead(404); return res.end('404'); }
   res.setHeader('Content-Type', PUBLIC_TYPES[path.extname(full)] || 'application/octet-stream');
   res.end(fs.readFileSync(full));
