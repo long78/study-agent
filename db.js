@@ -23,7 +23,8 @@ if (!isPg) {
     ssl: { rejectUnauthorized: false },
     max: 5,
     idleTimeoutMillis: 10000,
-    connectionTimeoutMillis: 10000,
+    connectionTimeoutMillis: 25000,
+    keepAlive: true,
   });
   pool.on('error', (err) => {
     console.error('Postgres pool error:', err.message);
@@ -103,6 +104,18 @@ function toPgSql(sql) {
   return sql.replace(/\?/g, () => '$' + (idx++));
 }
 
+async function pgQueryRetry(sql, params) {
+  try {
+    return await pool.query(sql, params);
+  } catch (err) {
+    const msg = String(err && err.message || '');
+    if (/timeout|terminated|ECONNRESET|ETIMEDOUT|57P01/i.test(msg)) {
+      return await pool.query(sql, params);
+    }
+    throw err;
+  }
+}
+
 // Interface thong nhat
 module.exports = {
   isPg,
@@ -118,7 +131,7 @@ module.exports = {
       const res = stmt.run(...params);
       return { lastInsertRowid: res.lastInsertRowid, changes: res.changes };
     }
-    const r = await pool.query(toPgSql(sql), params);
+    const r = await pgQueryRetry(toPgSql(sql), params);
     if (sql.trim().toUpperCase().startsWith('INSERT') && sql.toLowerCase().includes('returning id')) {
       return { lastInsertRowid: r.rows[0]?.id, changes: r.rowCount };
     }
@@ -127,13 +140,13 @@ module.exports = {
   async get(sql, params = []) {
     await ensureReady();
     if (!isPg) return sqliteDb.prepare(sql).get(...params);
-    const r = await pool.query(toPgSql(sql), params);
+    const r = await pgQueryRetry(toPgSql(sql), params);
     return r.rows[0] || null;
   },
   async all(sql, params = []) {
     await ensureReady();
     if (!isPg) return sqliteDb.prepare(sql).all(...params);
-    const r = await pool.query(toPgSql(sql), params);
+    const r = await pgQueryRetry(toPgSql(sql), params);
     return r.rows;
   },
   async run(sql, params = []) {
@@ -145,12 +158,12 @@ module.exports = {
     if (['users', 'subjects', 'lessons', 'analyses', 'points', 'reminders'].includes(tbl.toLowerCase())
         && !pgSql.toLowerCase().includes('returning'))
       pgSql += ' RETURNING id';
-    const r = await pool.query(pgSql, params);
+    const r = await pgQueryRetry(pgSql, params);
     return { lastInsertRowid: r.rows[0]?.id, changes: r.rowCount };
   },
   async exec(sql) {
     await ensureReady();
     if (!isPg) sqliteDb.exec(sql);
-    else await pool.query(sql);
+    else await pgQueryRetry(sql);
   },
 };
