@@ -191,7 +191,7 @@
     window.Scene3D?.setMode(tab);
 
     if (!skipAnim && window.gsap && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const items = active.querySelectorAll('.page-hero, .kpi-card, .card-3d, .exam-spotlight');
+      const items = active.querySelectorAll('.page-hero, .kpi-card, .card-3d:not(.hide), .exam-spotlight:not(.hide)');
       gsap.fromTo(
         items,
         { autoAlpha: 0, y: 20, rotateX: -6, transformPerspective: 1000 },
@@ -691,6 +691,7 @@
       const data = await api('lessons/' + lesson.id + '/analyze', {});
       if (lesson.compacted && !data.compacted) data.compacted = lesson.compacted;
 
+      activeStageLessonId = lesson.id;
       renderAnalysis(data, lesson.id);
       $('agResult').classList.remove('hide');
       if (window.gsap) {
@@ -778,6 +779,14 @@
     } else {
       badge.className = 'badge badge-mcq';
       badge.textContent = 'Engine: ' + engineName;
+    }
+
+    const goStageBtn = $('btnGoStageMap');
+    if (goStageBtn) {
+      goStageBtn.onclick = () => {
+        activeStageLessonId = lessonId;
+        showTab('stages');
+      };
     }
 
     const chs = d.chapters || [];
@@ -1039,60 +1048,890 @@
     }
   };
 
-  /* ---------------- Stages (Màn chơi) ---------------- */
-  async function loadStages() {
+  /* ---------------- Stages (Bản đồ màn chơi: Chương -> Bài -> Mũi tên mở khóa) ---------------- */
+  let stageCourses = [];
+  let activeStageLessonId = null;
+  let stageResizeObserver = null;
+  let stageUnlockAnimating = false;
+  let stageModalState = null;
+
+  const SVG_LOCK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+  const SVG_CHECK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  const SVG_MINI_ARROW = '<svg width="22" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="7" x2="19" y2="7"/><polyline points="14 2 20 7 14 12"/></svg>';
+
+  function getSelectedCourse() {
+    if (!stageCourses.length) return null;
+    return stageCourses.find((c) => c.lessonId === activeStageLessonId) || stageCourses[0];
+  }
+
+  async function loadStages(opts = {}) {
     try {
-      const d = await api('progress');
+      const d = await api('stages');
+      stageCourses = d.courses || [];
+      if (d.totalPoints != null) animateNumber($('hudPts'), d.totalPoints);
+
+      const courseBar = $('stageCourseBar');
+      const hud = $('stageHud');
       const el = $('stageList');
-      if (!d.lessons.length) {
+      const openAnaBtn = $('btnOpenStageAnalysis');
+
+      if (!stageCourses.length) {
+        courseBar.classList.add('hide');
+        hud.classList.add('hide');
+        openAnaBtn?.classList.add('hide');
         el.innerHTML = `
-          <div class="card-3d span-all">
+          <div class="card-3d">
             <div class="empty-state">
-              <strong>Chưa có màn chơi nào</strong>
-              <span>Tạo và phân tích bài học đầu tiên ở tab AI Agent để mở khóa màn chơi 3 chặng.</span>
+              <strong>Chưa có bản đồ màn chơi nào</strong>
+              <span>Vào tab AI Agent để phân tích bài học hoặc giáo trình — hệ thống sẽ tự chia thành từng màn theo chương để bạn chinh phục và mở khóa dần.</span>
+              <div style="margin-top:14px">
+                <button type="button" class="btn btn-primary btn-sm" id="btnEmptyGoAgent">Đi tới AI Agent →</button>
+              </div>
             </div>
           </div>`;
+        const goBtn = $('btnEmptyGoAgent');
+        if (goBtn) goBtn.onclick = () => showTab('agent');
         return;
       }
 
-      el.innerHTML = d.lessons.map((l) => {
-        const f = l.flags || {};
-        const done = [f.analyze, f.quiz, f.practice].filter(Boolean).length;
-        const pct = Math.round((done / 3) * 100);
+      if (opts.lessonId) activeStageLessonId = opts.lessonId;
+      if (!stageCourses.some((c) => c.lessonId === activeStageLessonId)) {
+        activeStageLessonId = stageCourses[0].lessonId;
+      }
+
+      renderStageCourseBar();
+      const course = getSelectedCourse();
+      renderStageHud(course);
+      renderStageMap(course, opts);
+
+      if (openAnaBtn) {
+        openAnaBtn.classList.remove('hide');
+        openAnaBtn.onclick = () => openSavedLesson(course.lessonId, course.title);
+      }
+    } catch (err) {
+      toast('Không tải được bản đồ màn chơi: ' + err.message);
+    }
+  }
+
+  function renderStageCourseBar() {
+    const bar = $('stageCourseBar');
+    if (stageCourses.length <= 1) {
+      bar.classList.add('hide');
+      return;
+    }
+    bar.classList.remove('hide');
+    bar.innerHTML = stageCourses.map((c) => {
+      const isOn = c.lessonId === activeStageLessonId;
+      return `
+        <button type="button" class="stage-course-pill ${isOn ? 'on' : ''}" data-course-id="${c.lessonId}">
+          <div class="sc-meta">
+            <span class="sc-sub">${esc(c.subjectName)}</span>
+            <span class="sc-title" title="${esc(c.title)}">${esc(c.title)}</span>
+          </div>
+          <span class="sc-prog">${c.clearedChapters}/${c.totalChapters}</span>
+        </button>`;
+    }).join('');
+
+    bar.querySelectorAll('[data-course-id]').forEach((btn) => {
+      btn.onclick = () => {
+        if (stageUnlockAnimating) return;
+        activeStageLessonId = Number(btn.dataset.courseId);
+        renderStageCourseBar();
+        const course = getSelectedCourse();
+        renderStageHud(course);
+        renderStageMap(course);
+        const openAnaBtn = $('btnOpenStageAnalysis');
+        if (openAnaBtn) openAnaBtn.onclick = () => openSavedLesson(course.lessonId, course.title);
+      };
+    });
+  }
+
+  function renderStageHud(course) {
+    const hud = $('stageHud');
+    if (!course) {
+      hud.classList.add('hide');
+      return;
+    }
+    hud.classList.remove('hide');
+    const pct = course.totalUnits ? Math.round((course.completedUnits / course.totalUnits) * 100) : 0;
+    const allDone = course.totalChapters > 0 && course.clearedChapters >= course.totalChapters;
+
+    hud.innerHTML = `
+      <div class="stage-hud-top">
+        <div class="stage-hud-title">
+          <span class="badge ${fmtBadgeClass(course.format)}">${esc(course.subjectName)}</span>
+          <h2>${esc(course.title)}</h2>
+          ${allDone ? '<span class="badge badge-gold">★ Toàn thắng giáo trình!</span>' : ''}
+        </div>
+        <div class="stage-hud-stats">
+          <span class="stage-stat-chip">Màn (Chương): <strong>${course.clearedChapters}/${course.totalChapters}</strong></span>
+          <span class="stage-stat-chip">Bài học: <strong>${course.completedUnits}/${course.totalUnits}</strong></span>
+          <span class="badge badge-mcq mono">${pct}%</span>
+        </div>
+      </div>
+      <div class="stage-bar"><i style="width:${pct}%"></i></div>
+    `;
+  }
+
+  function renderStageMap(course, opts = {}) {
+    const el = $('stageList');
+    if (!course) return;
+    const pending = opts.pendingUnlock || null;
+
+    const nodesHtml = course.chapters.map((ch, idx) => {
+      // Nếu đang chờ animation mũi tên mở khóa màn này -> tạm giữ visual ở trạng thái locked cho tới khi mũi tên chạm tới!
+      const maskAsLocked = pending && pending.toChapter === idx;
+      const effStatus = maskAsLocked ? 'locked' : ch.status;
+      const effUnlocked = maskAsLocked ? false : ch.unlocked;
+      const alignClass = idx % 2 === 0 ? 'align-left' : 'align-right';
+      const unitPct = ch.totalUnits ? Math.round((ch.completedUnits / ch.totalUnits) * 100) : 0;
+      const stageNumStr = String(idx + 1).padStart(2, '0');
+
+      const statusBadge = effStatus === 'cleared'
+        ? '<span class="badge badge-gold">★ Đã thanh chương</span>'
+        : effStatus === 'active'
+          ? '<span class="badge badge-mcq">● Đang mở khóa</span>'
+          : '<span class="badge badge-neutral">🔒 Chưa mở</span>';
+
+      const unitsHtml = ch.units.map((u, ui) => {
+        const uLocked = maskAsLocked || !u.unlocked;
+        const uCls = u.completed ? 'done' : (!uLocked ? 'current' : 'locked');
+        const uIcon = u.completed ? '✓' : (!uLocked ? '●' : '🔒');
         return `
-          <article class="card-3d stage-card ${f.stage_complete ? 'cleared' : ''}" data-tilt="true" data-tilt-max="4.5">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
-              <div>
-                <span class="badge badge-neutral" style="margin-bottom:8px">${esc(l.sname)}</span>
-                <h3 style="font-size:17px;font-weight:800;line-height:1.3">${esc(l.title)}</h3>
-              </div>
-              ${f.stage_complete
-                ? '<span class="badge badge-gold">★ Thanh chương +50 XP</span>'
-                : `<span class="badge badge-mcq mono">${done}/3</span>`}
-            </div>
-
-            <div class="stage-bar"><i style="width:${pct}%"></i></div>
-
-            <div class="stage-steps">
-              <div class="step-node ${f.analyze ? 'done' : ''}"><span class="step-dot"></span><span>Phân tích</span></div>
-              <div class="step-node ${f.quiz ? 'done' : ''}"><span class="step-dot"></span><span>Quiz</span></div>
-              <div class="step-node ${f.practice ? 'done' : ''}"><span class="step-dot"></span><span>Thực hành</span></div>
-            </div>
-
-            <div style="display:flex;justify-content:flex-end;padding-top:4px">
-              <button type="button" class="btn btn-ghost btn-sm" data-open-lesson="${l.id}" data-lesson-title="${esc(l.title)}">
-                Mở lại bài phân tích →
-              </button>
-            </div>
-          </article>`;
+          <button type="button" class="stage-unit-chip ${uCls}"
+            data-stage-ch="${idx}" data-stage-unit="${ui}"
+            title="${esc(u.title)}">
+            <span>${uIcon}</span>
+            <span class="chip-text">${esc(u.title)}</span>
+          </button>`;
       }).join('');
 
-      el.querySelectorAll('[data-open-lesson]').forEach((b) => {
-        b.onclick = () => openSavedLesson(Number(b.dataset.openLesson), b.dataset.lessonTitle);
-      });
-    } catch (err) {
-      toast('Không tải được màn chơi: ' + err.message);
+      const ctaHtml = effStatus === 'cleared'
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-enter-ch="${idx}">Ôn lại màn ↻</button>`
+        : effStatus === 'active'
+          ? `<button type="button" class="btn btn-primary btn-sm" data-enter-ch="${idx}">Vào màn chơi →</button>`
+          : `<span class="badge badge-neutral" style="opacity:.8">Hoàn thành Màn ${idx} để mở</span>`;
+
+      const orbInner = effUnlocked
+        ? `<span class="stage-orb-num">${stageNumStr}</span><span class="stage-orb-tag">MÀN</span>`
+        : `<span class="stage-orb-lock">${SVG_LOCK}</span>`;
+
+      return `
+        <div class="stage-node-row ${alignClass} is-${effStatus}" data-chapter-idx="${idx}">
+          <article class="card-3d stage-chapter-card" data-card-ch="${idx}">
+            <div class="stage-card-top">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span class="badge badge-neutral mono">MÀN ${stageNumStr}</span>
+                <span class="badge badge-essay">${ch.totalUnits} bài</span>
+              </div>
+              ${statusBadge}
+            </div>
+
+            <h3 class="stage-card-title">${esc(ch.title)}</h3>
+
+            <div class="stage-unit-pills">${unitsHtml}</div>
+
+            <div class="stage-card-foot">
+              <div class="stage-mini-prog">
+                <div class="stage-bar"><i style="width:${maskAsLocked ? 0 : unitPct}%"></i></div>
+                <span>${maskAsLocked ? 0 : ch.completedUnits}/${ch.totalUnits}</span>
+              </div>
+              ${ctaHtml}
+            </div>
+          </article>
+
+          <div class="stage-orb-wrap">
+            <span class="stage-orb-pulse" aria-hidden="true"></span>
+            <span class="stage-unlock-ring" aria-hidden="true"></span>
+            <button type="button" class="stage-orb" data-orb-ch="${idx}" aria-label="Màn ${idx + 1}: ${esc(ch.title)}">
+              ${orbInner}
+              ${effStatus === 'cleared' ? `<span class="stage-orb-check">${SVG_CHECK}</span>` : ''}
+            </button>
+          </div>
+        </div>`;
+    }).join('');
+
+    el.innerHTML = `
+      <div class="stage-map-board" id="stageMapBoard">
+        <svg class="stage-map-svg" id="stageMapSvg" aria-hidden="true">
+          <defs>
+            <linearGradient id="stageBeamGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#14e2c6"/>
+              <stop offset="50%" stop-color="#38bdf8"/>
+              <stop offset="100%" stop-color="#fbbf24"/>
+            </linearGradient>
+            <filter id="stageBeamGlow" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="3.5" result="blur"/>
+              <feMerge>
+                <feMergeNode in="blur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+          </defs>
+          <g id="stagePathsLayer"></g>
+          <g id="stageFlyingArrow" class="stage-flying-arrow">
+            <circle cx="0" cy="0" r="14" fill="rgba(251,191,36,0.22)"/>
+            <circle cx="0" cy="0" r="7" fill="#14e2c6" opacity="0.85"/>
+            <polygon points="15,0 -9,-9 -4,0 -9,9" fill="#fbbf24" stroke="#fff7ed" stroke-width="1.2" stroke-linejoin="round"/>
+          </g>
+        </svg>
+        <div class="stage-track" id="stageTrack">${nodesHtml}</div>
+      </div>`;
+
+    bindStageMapEvents(course);
+
+    // Draw SVG bezier arrow paths after layout settles
+    requestAnimationFrame(() => {
+      drawStageConnectors(course, pending);
+      setupStageResizeObserver(course);
+      if (pending) {
+        playArrowUnlockSequence(course, pending.fromChapter, pending.toChapter, pending.xpEarned);
+      }
+    });
+  }
+
+  function bindStageMapEvents(course) {
+    const board = $('stageMapBoard');
+    if (!board) return;
+
+    const triggerLockedFeedback = (row, chIdx) => {
+      row.classList.remove('lock-shake');
+      void row.offsetWidth;
+      row.classList.add('lock-shake');
+      toast(`🔒 Hoàn thành Màn ${String(chIdx).padStart(2, '0')} để mở khóa Màn ${String(chIdx + 1).padStart(2, '0')}!`);
+    };
+
+    const handleEnterChapter = (chIdx, unitIdx = null) => {
+      if (stageUnlockAnimating) return;
+      const ch = course.chapters[chIdx];
+      const row = board.querySelector(`.stage-node-row[data-chapter-idx="${chIdx}"]`);
+      if (!ch || !ch.unlocked || row?.classList.contains('is-locked')) {
+        if (row) triggerLockedFeedback(row, chIdx);
+        return;
+      }
+      // Pick first incomplete unlocked unit if unitIdx not specified
+      let targetUnit = unitIdx;
+      if (targetUnit == null) {
+        const firstTodo = ch.units.find((u) => !u.completed && u.unlocked);
+        targetUnit = firstTodo ? firstTodo.unitIndex : 0;
+      } else if (!ch.units[targetUnit]?.unlocked) {
+        toast(`🔒 Hãy hoàn thành Bài ${targetUnit} trước khi mở Bài ${targetUnit + 1}!`);
+        return;
+      }
+      openStageModal(course, chIdx, targetUnit);
+    };
+
+    board.querySelectorAll('[data-orb-ch]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        handleEnterChapter(Number(btn.dataset.orbCh));
+      };
+    });
+
+    board.querySelectorAll('[data-enter-ch]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        handleEnterChapter(Number(btn.dataset.enterCh));
+      };
+    });
+
+    board.querySelectorAll('[data-stage-unit]').forEach((chip) => {
+      chip.onclick = (e) => {
+        e.stopPropagation();
+        handleEnterChapter(Number(chip.dataset.stageCh), Number(chip.dataset.stageUnit));
+      };
+    });
+
+    board.querySelectorAll('[data-card-ch]').forEach((card) => {
+      card.onclick = () => handleEnterChapter(Number(card.dataset.cardCh));
+    });
+  }
+
+  function setupStageResizeObserver(course) {
+    if (stageResizeObserver) {
+      stageResizeObserver.disconnect();
+      stageResizeObserver = null;
     }
+    const board = $('stageMapBoard');
+    if (!board || typeof ResizeObserver === 'undefined') return;
+    stageResizeObserver = new ResizeObserver(() => {
+      if (!stageUnlockAnimating) drawStageConnectors(course, null);
+    });
+    stageResizeObserver.observe(board);
+  }
+
+  function computeOrbAnchorPoints(board, orbA, orbB) {
+    const bRect = board.getBoundingClientRect();
+    const rA = orbA.getBoundingClientRect();
+    const rB = orbB.getBoundingClientRect();
+    const cx1 = rA.left - bRect.left + rA.width / 2;
+    const cy1 = rA.top - bRect.top + rA.height / 2;
+    const cx2 = rB.left - bRect.left + rB.width / 2;
+    const cy2 = rB.top - bRect.top + rB.height / 2;
+
+    const radA = rA.width / 2 + 6;
+    const radB = rB.width / 2 + 9;
+    const dx = cx2 - cx1;
+    const dy = cy2 - cy1;
+
+    // Start from bottom of orbA and enter top of orbB along smooth S-curve
+    const x1 = cx1;
+    const y1 = cy1 + radA;
+    const x2 = cx2;
+    const y2 = cy2 - radB;
+    const midY = (y1 + y2) / 2;
+
+    if (Math.abs(dx) > 18) {
+      // Sweeping S-curve between staggered left & right orbs
+      return {
+        d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+        x1, y1, x2, y2,
+      };
+    }
+    // Gentle vertical curve on narrow/mobile screens
+    const bend = 22;
+    return {
+      d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + bend).toFixed(1)} ${midY.toFixed(1)}, ${(x2 - bend).toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+      x1, y1, x2, y2,
+    };
+  }
+
+  function drawStageConnectors(course, pendingUnlock) {
+    const board = $('stageMapBoard');
+    const svg = $('stageMapSvg');
+    const layer = $('stagePathsLayer');
+    if (!board || !svg || !layer) return;
+
+    const w = board.offsetWidth;
+    const h = board.offsetHeight;
+    svg.setAttribute('viewBox', `0 0 ${Math.max(1, w)} ${Math.max(1, h)}`);
+    layer.innerHTML = '';
+
+    const orbs = Array.from(board.querySelectorAll('.stage-orb'));
+    const ns = 'http://www.w3.org/2000/svg';
+
+    for (let i = 0; i < orbs.length - 1; i++) {
+      const geom = computeOrbAnchorPoints(board, orbs[i], orbs[i + 1]);
+      const isPendingEdge = pendingUnlock && pendingUnlock.fromChapter === i && pendingUnlock.toChapter === i + 1;
+      const isLit = course.chapters[i]?.completed && !isPendingEdge;
+
+      // 1. Dashed background track
+      const bgPath = document.createElementNS(ns, 'path');
+      bgPath.setAttribute('d', geom.d);
+      bgPath.setAttribute('class', 'stage-path-bg');
+      layer.appendChild(bgPath);
+
+      // 2. Energy beam path (solid glow)
+      const energyPath = document.createElementNS(ns, 'path');
+      energyPath.setAttribute('d', geom.d);
+      energyPath.setAttribute('class', 'stage-path-energy');
+      energyPath.dataset.edgeFrom = String(i);
+      energyPath.dataset.edgeTo = String(i + 1);
+      layer.appendChild(energyPath);
+
+      const totalLen = energyPath.getTotalLength();
+      energyPath.style.strokeDasharray = String(totalLen);
+      energyPath.style.strokeDashoffset = isLit ? '0' : String(totalLen);
+
+      // 3. Flowing light pulse overlay (visible once unlocked)
+      const flowPath = document.createElementNS(ns, 'path');
+      flowPath.setAttribute('d', geom.d);
+      flowPath.setAttribute('class', 'stage-path-flow');
+      flowPath.dataset.flowEdge = String(i);
+      flowPath.style.opacity = isLit ? '0.85' : '0';
+      layer.appendChild(flowPath);
+
+      // 4. Static glowing arrowhead at destination end
+      const pEnd = energyPath.getPointAtLength(Math.max(0, totalLen - 1));
+      const pPrev = energyPath.getPointAtLength(Math.max(0, totalLen - 12));
+      const ang = (Math.atan2(pEnd.y - pPrev.y, pEnd.x - pPrev.x) * 180) / Math.PI;
+      const head = document.createElementNS(ns, 'polygon');
+      head.setAttribute('points', '10,0 -6,-6 -2,0 -6,6');
+      head.setAttribute('class', 'stage-arrow-static');
+      head.setAttribute('transform', `translate(${pEnd.x.toFixed(1)}, ${pEnd.y.toFixed(1)}) rotate(${ang.toFixed(1)})`);
+      head.dataset.headEdge = String(i);
+      head.style.opacity = isLit ? '1' : '0';
+      layer.appendChild(head);
+    }
+  }
+
+  function spawnFloatLabel(orbWrap, text) {
+    if (!orbWrap) return;
+    const tag = document.createElement('div');
+    tag.className = 'stage-xp-float';
+    tag.textContent = text;
+    orbWrap.appendChild(tag);
+    if (window.gsap) {
+      gsap.fromTo(tag,
+        { y: 8, opacity: 0, scale: 0.7 },
+        {
+          y: -44, opacity: 1, scale: 1, duration: 0.45, ease: 'back.out(1.8)',
+          onComplete: () => {
+            gsap.to(tag, { y: -68, opacity: 0, duration: 0.55, delay: 0.75, ease: 'power2.in', onComplete: () => tag.remove() });
+          },
+        }
+      );
+    } else {
+      setTimeout(() => tag.remove(), 1600);
+    }
+  }
+
+  function playArrowUnlockSequence(course, fromIdx, toIdx, xpEarned = 50) {
+    const board = $('stageMapBoard');
+    const layer = $('stagePathsLayer');
+    const flyingArrow = $('stageFlyingArrow');
+    if (!board || !layer || !flyingArrow) return;
+
+    const fromRow = board.querySelector(`.stage-node-row[data-chapter-idx="${fromIdx}"]`);
+    const toRow = board.querySelector(`.stage-node-row[data-chapter-idx="${toIdx}"]`);
+    const energyPath = layer.querySelector(`path[data-edge-from="${fromIdx}"][data-edge-to="${toIdx}"]`);
+    const flowPath = layer.querySelector(`path[data-flow-edge="${fromIdx}"]`);
+    const headPoly = layer.querySelector(`polygon[data-head-edge="${fromIdx}"]`);
+    if (!fromRow || !toRow || !energyPath) return;
+
+    stageUnlockAnimating = true;
+
+    // 1. Scroll smoothly so both stages & arrow path are visible
+    fromRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    const fromOrbWrap = fromRow.querySelector('.stage-orb-wrap');
+    const toOrbWrap = toRow.querySelector('.stage-orb-wrap');
+    spawnFloatLabel(fromOrbWrap, xpEarned > 0 ? `+${xpEarned} XP · THANH CHƯƠNG!` : '★ HOÀN THÀNH!');
+    window.Scene3D?.pulse(0x14e2c6);
+
+    const totalLen = energyPath.getTotalLength();
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const finishUnlockTarget = () => {
+      flyingArrow.style.opacity = '0';
+      energyPath.style.strokeDashoffset = '0';
+      if (flowPath) flowPath.style.opacity = '0.85';
+      if (headPoly) headPoly.style.opacity = '1';
+
+      // Transform target chapter from locked -> active unlocked!
+      const ch = course.chapters[toIdx];
+      const stageNumStr = String(toIdx + 1).padStart(2, '0');
+      toRow.classList.remove('is-locked');
+      toRow.classList.add('is-active', 'just-unlocked');
+
+      const orbBtn = toRow.querySelector('.stage-orb');
+      if (orbBtn) {
+        orbBtn.innerHTML = `<span class="stage-orb-num">${stageNumStr}</span><span class="stage-orb-tag">MÀN</span>`;
+      }
+
+      // Update badges, first unit chip & CTA button on target card
+      const card = toRow.querySelector('.stage-chapter-card');
+      if (card && ch) {
+        const badges = card.querySelectorAll('.stage-card-top > .badge');
+        if (badges.length) {
+          badges[badges.length - 1].className = 'badge badge-mcq';
+          badges[badges.length - 1].textContent = '● Đang mở khóa';
+        }
+        const firstChip = card.querySelector('.stage-unit-chip[data-stage-unit="0"]');
+        if (firstChip) {
+          firstChip.classList.remove('locked');
+          firstChip.classList.add('current');
+          const iconSpan = firstChip.querySelector('span:first-child');
+          if (iconSpan) iconSpan.textContent = '●';
+        }
+        const foot = card.querySelector('.stage-card-foot');
+        const lockNote = foot?.querySelector('.badge-neutral');
+        if (lockNote) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn-primary btn-sm';
+          btn.dataset.enterCh = String(toIdx);
+          btn.textContent = 'Vào màn chơi →';
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            if (!stageUnlockAnimating) openStageModal(course, toIdx, 0);
+          };
+          lockNote.replaceWith(btn);
+        }
+      }
+
+      if (window.gsap && !reduced) {
+        gsap.fromTo(toRow.querySelector('.stage-orb'),
+          { scale: 0.65, rotate: -18 },
+          { scale: 1, rotate: 0, duration: 0.72, ease: 'elastic.out(1.15, 0.5)' }
+        );
+        gsap.fromTo(toRow.querySelector('.stage-chapter-card'),
+          { scale: 0.94, y: 8 },
+          { scale: 1, y: 0, duration: 0.55, ease: 'back.out(1.6)', clearProps: 'transform' }
+        );
+      }
+
+      spawnFloatLabel(toOrbWrap, '🔓 ĐÃ MỞ KHÓA!');
+      window.Scene3D?.celebrate(34);
+      toast(`🔓 Đã mở khóa Màn ${stageNumStr}: ${ch?.title || ''}`);
+
+      setTimeout(() => {
+        toRow.classList.remove('just-unlocked');
+        stageUnlockAnimating = false;
+      }, 950);
+    };
+
+    if (reduced) {
+      setTimeout(finishUnlockTarget, 200);
+      return;
+    }
+
+    // 2. Animate glowing beam + flying stylized arrow riding the exact bezier curve
+    const durationMs = 1150;
+    setTimeout(() => {
+      toRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const startTime = performance.now();
+      flyingArrow.style.opacity = '1';
+
+      const step = (now) => {
+        const rawT = Math.min(1, (now - startTime) / durationMs);
+        // Smooth ease-in-out cubic
+        const t = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+        const dist = t * totalLen;
+
+        energyPath.style.strokeDashoffset = String(Math.max(0, totalLen - dist));
+
+        const pt = energyPath.getPointAtLength(dist);
+        const ptAhead = energyPath.getPointAtLength(Math.min(totalLen, dist + 4));
+        const ptBehind = energyPath.getPointAtLength(Math.max(0, dist - 4));
+        const angle = (Math.atan2(ptAhead.y - ptBehind.y, ptAhead.x - ptBehind.x) * 180) / Math.PI;
+        const pulseScale = 1 + Math.sin(rawT * Math.PI) * 0.28;
+        flyingArrow.setAttribute('transform', `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}) rotate(${angle.toFixed(1)}) scale(${pulseScale.toFixed(2)})`);
+
+        if (rawT < 1) {
+          requestAnimationFrame(step);
+        } else {
+          finishUnlockTarget();
+        }
+      };
+
+      requestAnimationFrame(step);
+    }, 340);
+  }
+
+  /* ---------------- Stage Play Modal (Chinh phục từng Bài trong Chương) ---------------- */
+  function openStageModal(course, chapterIndex, unitIndex = 0) {
+    const ch = course.chapters[chapterIndex];
+    if (!ch) return;
+    const safeUnit = Math.max(0, Math.min(unitIndex, ch.units.length - 1));
+
+    stageModalState = {
+      lessonId: course.lessonId,
+      chapterIndex,
+      unitIndex: safeUnit,
+      answered: {},    // { qIndex: { correct, answer, choice } }
+      drillChecked: !!ch.units[safeUnit]?.completed,
+    };
+
+    const backdrop = $('stageModal');
+    backdrop.classList.remove('hide');
+    document.body.style.overflow = 'hidden';
+
+    renderStageModal();
+
+    if (window.gsap && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      gsap.fromTo('.stage-modal-dialog',
+        { autoAlpha: 0, y: 24, scale: 0.96 },
+        { autoAlpha: 1, y: 0, scale: 1, duration: 0.34, ease: 'power3.out', clearProps: 'transform' }
+      );
+    }
+  }
+
+  function closeStageModal() {
+    $('stageModal').classList.add('hide');
+    document.body.style.overflow = '';
+    stageModalState = null;
+  }
+
+  $('smClose').onclick = closeStageModal;
+  $('stageModal').addEventListener('click', (e) => {
+    if (e.target === $('stageModal')) closeStageModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && stageModalState) closeStageModal();
+  });
+
+  function renderStageModal(animateStepperArrowIdx = -1) {
+    if (!stageModalState) return;
+    const course = getSelectedCourse();
+    const ch = course?.chapters?.[stageModalState.chapterIndex];
+    const unit = ch?.units?.[stageModalState.unitIndex];
+    if (!ch || !unit) return closeStageModal();
+
+    const ci = stageModalState.chapterIndex;
+    const ui = stageModalState.unitIndex;
+
+    $('smStageBadge').textContent = `MÀN ${String(ci + 1).padStart(2, '0')}`;
+    $('smUnitCountBadge').textContent = `${ch.totalUnits} bài`;
+    $('smChapterTitle').textContent = ch.title;
+    $('smChapterMeta').textContent = `Hoàn thành ${ch.completedUnits}/${ch.totalUnits} bài trong chương · Đang học Bài ${ui + 1}`;
+
+    // Render inner lessons stepper with arrows between Bài 1 -> Bài 2 -> Bài 3
+    const stepper = $('smStepper');
+    stepper.innerHTML = ch.units.map((u, idx) => {
+      const isOn = idx === ui;
+      const cls = isOn ? 'on' : (u.completed ? 'done' : (u.unlocked ? '' : 'locked'));
+      const dotText = u.completed ? '✓' : (u.unlocked ? String(idx + 1) : '🔒');
+      const arrowHtml = idx < ch.units.length - 1
+        ? `<span class="unit-step-arrow ${u.completed ? 'lit' : ''} ${animateStepperArrowIdx === idx ? 'shoot' : ''}">${SVG_MINI_ARROW}</span>`
+        : '';
+      return `
+        <button type="button" class="unit-step-btn ${cls}" data-modal-unit="${idx}">
+          <span class="us-dot">${dotText}</span>
+          <span>Bài ${idx + 1}</span>
+        </button>${arrowHtml}`;
+    }).join('');
+
+    stepper.querySelectorAll('[data-modal-unit]').forEach((btn) => {
+      btn.onclick = () => {
+        const targetIdx = Number(btn.dataset.modalUnit);
+        if (!ch.units[targetIdx]?.unlocked) {
+          return toast(`🔒 Hoàn thành Bài ${targetIdx} để mở khóa Bài ${targetIdx + 1}!`);
+        }
+        stageModalState.unitIndex = targetIdx;
+        stageModalState.answered = {};
+        stageModalState.drillChecked = !!ch.units[targetIdx].completed;
+        renderStageModal();
+      };
+    });
+
+    // Render Active Unit Body
+    const body = $('smBody');
+    const summaryHtml = (unit.summary || []).map((s, idx) =>
+      `<li><span class="list-bullet">${idx + 1}</span><span>${esc(s)}</span></li>`
+    ).join('');
+
+    const quizHtml = (unit.quiz || []).length
+      ? `
+        <div>
+          <div class="unit-section-label"><span>⚡</span><span>Thử thách Quiz của bài (${unit.quiz.length} câu · +10 XP/câu đúng)</span></div>
+          <div id="smQuizWrap">
+            ${unit.quiz.map((q, qi) => {
+              const ans = stageModalState.answered[qi];
+              return `
+                <div class="q-card" data-sm-qcard="${qi}">
+                  <div class="q-text">Câu ${qi + 1}/${unit.quiz.length}: ${esc(q.q)}</div>
+                  <div class="opt-list">
+                    ${(q.options || []).map((opt, oi) => {
+                      let extra = '';
+                      if (ans) {
+                        if (oi === ans.answer) extra = 'ok';
+                        else if (oi === ans.choice && !ans.correct) extra = 'bad';
+                        if (oi === ans.choice) extra += ' sel';
+                      }
+                      return `
+                        <label class="opt-tile ${extra}" data-sm-oi="${oi}">
+                          <input type="radio" name="smq_${qi}" value="${oi}" ${ans && ans.choice === oi ? 'checked' : ''}>
+                          <span>${esc(opt)}</span>
+                        </label>`;
+                    }).join('')}
+                  </div>
+                  <div class="q-foot">
+                    <button type="button" class="btn btn-primary btn-sm" data-sm-check="${qi}">Kiểm tra đáp án</button>
+                    <span class="msg ${ans ? (ans.correct ? 'ok' : 'err') : ''}" id="smQMsg_${qi}" style="margin:0">
+                      ${ans ? (ans.correct ? 'Chính xác!' : 'Chưa đúng — đáp án đúng đã tô xanh.') : ''}
+                    </span>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>`
+      : '';
+
+    body.innerHTML = `
+      <div class="unit-hero-title">
+        <span class="chapter-num">${String(ui + 1).padStart(2, '0')}</span>
+        <span>${esc(unit.title)}</span>
+        ${unit.completed ? '<span class="badge badge-ok">✓ Đã hoàn thành</span>' : ''}
+      </div>
+
+      <div>
+        <div class="unit-section-label"><span>✦</span><span>Kiến thức trọng tâm</span></div>
+        <ul class="styled-list">${summaryHtml || '<li><span class="list-bullet">•</span><span>Ôn tập trọng tâm của bài.</span></li>'}</ul>
+      </div>
+
+      <div>
+        <div class="unit-section-label" style="color:var(--amber)"><span>◈</span><span>Nhiệm vụ vận dụng</span></div>
+        <div class="unit-drill-card">
+          <p>${esc(unit.drill || 'Tổng kết các ý chính và áp dụng vào ví dụ thực tế.')}</p>
+          <label class="unit-drill-check">
+            <input type="checkbox" id="smDrillCheck" ${stageModalState.drillChecked ? 'checked' : ''}>
+            <span>Tôi đã nắm kiến thức và hoàn thành phần vận dụng của bài này</span>
+          </label>
+        </div>
+      </div>
+
+      ${quizHtml}
+    `;
+
+    // Bind quiz radio & check handlers
+    body.querySelectorAll('.q-card[data-sm-qcard]').forEach((card) => {
+      const qi = Number(card.dataset.smQcard);
+      card.querySelectorAll('input[type=radio]').forEach((r) => {
+        r.onchange = () => {
+          card.querySelectorAll('.opt-tile').forEach((t) =>
+            t.classList.toggle('sel', t.querySelector('input').checked)
+          );
+        };
+      });
+      card.querySelector('[data-sm-check]').onclick = async () => {
+        const sel = card.querySelector(`input[name="smq_${qi}"]:checked`);
+        if (!sel) return toast('Hãy chọn một đáp án trước nhé.');
+        const choice = Number(sel.value);
+        try {
+          const res = await api('stages/quiz-check', {
+            body: {
+              lessonId: course.lessonId,
+              chapterIndex: ci,
+              unitIndex: ui,
+              qIndex: qi,
+              choice,
+            },
+          });
+          stageModalState.answered[qi] = { correct: res.correct, answer: res.answer, choice };
+          card.querySelectorAll('.opt-tile').forEach((tile) => {
+            const oi = Number(tile.dataset.smOi);
+            tile.classList.remove('ok', 'bad');
+            if (oi === res.answer) tile.classList.add('ok');
+            else if (oi === choice && !res.correct) tile.classList.add('bad');
+          });
+          msg(`smQMsg_${qi}`, res.correct ? (res.xpEarned ? `Chính xác! +${res.xpEarned} XP` : 'Chính xác!') : 'Chưa đúng — đáp án đúng đã được tô xanh.', res.correct);
+          if (res.correct) window.Scene3D?.pulse(0x22c55e);
+          if (res.totalPoints != null) animateNumber($('hudPts'), res.totalPoints);
+          updateStageModalFooter(course, ch, unit);
+        } catch (err) {
+          msg(`smQMsg_${qi}`, err.message);
+        }
+      };
+    });
+
+    const drillCb = $('smDrillCheck');
+    if (drillCb) {
+      drillCb.onchange = () => {
+        stageModalState.drillChecked = drillCb.checked;
+        updateStageModalFooter(course, ch, unit);
+      };
+    }
+
+    body.scrollTop = 0;
+    updateStageModalFooter(course, ch, unit);
+  }
+
+  function updateStageModalFooter(course, ch, unit) {
+    const foot = $('smFoot');
+    if (!foot || !stageModalState) return;
+    const ci = stageModalState.chapterIndex;
+    const ui = stageModalState.unitIndex;
+    const quizCount = (unit.quiz || []).length;
+    const answeredCount = Object.keys(stageModalState.answered).length;
+    const ready = unit.completed || (quizCount > 0 ? answeredCount >= quizCount : stageModalState.drillChecked);
+
+    const isLastUnitInChapter = ui >= ch.units.length - 1;
+    const hasNextChapter = ci + 1 < course.chapters.length;
+
+    let ctaLabel = `Hoàn thành Bài ${ui + 1} & Sang Bài ${ui + 2} →`;
+    if (isLastUnitInChapter) {
+      ctaLabel = hasNextChapter
+        ? `Hoàn thành Chương & Mở khóa Màn ${String(ci + 2).padStart(2, '0')} ★`
+        : 'Hoàn thành Chương cuối cùng ★';
+    }
+
+    const hintText = unit.completed
+      ? 'Bài này đã hoàn thành — bạn có thể ôn lại hoặc chuyển tiếp.'
+      : quizCount > 0
+        ? (answeredCount >= quizCount
+            ? `Đã hoàn tất ${answeredCount}/${quizCount} câu Quiz — sẵn sàng qua bài!`
+            : `Kiểm tra đủ ${answeredCount}/${quizCount} câu Quiz để hoàn thành bài`)
+        : (stageModalState.drillChecked
+            ? 'Sẵn sàng ghi nhận hoàn thành bài (+15 XP)!'
+            : 'Đánh dấu đã nắm phần vận dụng để hoàn thành bài');
+
+    foot.innerHTML = `
+      <span class="stage-foot-hint">${esc(hintText)}</span>
+      <button type="button" class="btn ${isLastUnitInChapter ? 'btn-amber' : 'btn-primary'}" id="smCompleteBtn">
+        <span>${esc(ctaLabel)}</span>
+      </button>
+    `;
+
+    $('smCompleteBtn').onclick = async () => {
+      if (!ready) {
+        if (quizCount > 0) {
+          toast(`Hãy kiểm tra đủ ${quizCount} câu Quiz trong bài trước khi qua bài nhé!`);
+          const firstUnanswered = unit.quiz.findIndex((_, qi) => !stageModalState.answered[qi]);
+          const qEl = $('smBody')?.querySelector(`[data-sm-qcard="${Math.max(0, firstUnanswered)}"]`);
+          qEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          toast('Hãy tích xác nhận đã nắm phần vận dụng ở trên trước nhé!');
+          $('smDrillCheck')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        return;
+      }
+
+      const btn = $('smCompleteBtn');
+      setLoading(btn, true, 'Đang lưu tiến độ…');
+      try {
+        const correctCnt = Object.values(stageModalState.answered).filter((a) => a.correct).length;
+        const score = quizCount ? Math.round((correctCnt / quizCount) * 100) : 100;
+        const res = await api('stages/complete-unit', {
+          body: {
+            lessonId: course.lessonId,
+            chapterIndex: ci,
+            unitIndex: ui,
+            score,
+          },
+        });
+
+        if (res.totalPoints != null) animateNumber($('hudPts'), res.totalPoints);
+
+        // Case 1: Still have next Bài inside this same Chương -> animate mini arrow inside modal!
+        if (!isLastUnitInChapter) {
+          const fresh = await api('stages');
+          stageCourses = fresh.courses || [];
+          const updatedCourse = getSelectedCourse();
+          renderStageCourseBar();
+          renderStageHud(updatedCourse);
+          renderStageMap(updatedCourse);
+
+          stageModalState.unitIndex = ui + 1;
+          stageModalState.answered = {};
+          stageModalState.drillChecked = !!updatedCourse?.chapters?.[ci]?.units?.[ui + 1]?.completed;
+          renderStageModal(ui);
+          window.Scene3D?.pulse(0x14e2c6);
+          toast(res.xpEarned ? `+${res.xpEarned} XP · Đã mở khóa Bài ${ui + 2}!` : `Chuyển sang Bài ${ui + 2}!`);
+          refreshAll();
+          return;
+        }
+
+        // Case 2: Last Bài of Chapter -> close modal and play the full Arrow Traveling -> Unlock Next Stage animation!
+        closeStageModal();
+        refreshAll();
+
+        if (res.chapterJustCompleted && res.unlockedNextChapter != null) {
+          await loadStages({
+            lessonId: course.lessonId,
+            pendingUnlock: {
+              fromChapter: ci,
+              toChapter: res.unlockedNextChapter,
+              xpEarned: res.xpEarned || 50,
+            },
+          });
+        } else {
+          await loadStages({ lessonId: course.lessonId });
+          if (res.allChaptersCompleted) {
+            window.Scene3D?.celebrate(42);
+            toast('🏆 Xuất sắc! Bạn đã chinh phục toàn bộ các chương của giáo trình này!');
+          } else if (res.xpEarned) {
+            window.Scene3D?.celebrate(26);
+            toast(`★ Hoàn thành Chương! +${res.xpEarned} XP`);
+          } else {
+            toast('Đã hoàn thành ôn tập chương!');
+          }
+        }
+      } catch (err) {
+        toast(err.message);
+        setLoading(btn, false);
+      }
+    };
   }
 
   /* ---------------- Progress (Tiến độ) ---------------- */

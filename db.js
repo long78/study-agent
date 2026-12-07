@@ -54,6 +54,16 @@ function initSqlite(d) {
     CREATE TABLE IF NOT EXISTS reminders (
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL, rdate TEXT NOT NULL, note TEXT, created_at TEXT DEFAULT (datetime('now'))
     );
+    CREATE TABLE IF NOT EXISTS stage_progress (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      lesson_id INTEGER NOT NULL,
+      chapter_index INTEGER NOT NULL,
+      item_index INTEGER NOT NULL,
+      score INTEGER DEFAULT 0,
+      completed_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(user_id, lesson_id, chapter_index, item_index)
+    );
   `);
 }
 
@@ -79,6 +89,16 @@ async function initPg(client) {
     );
     CREATE TABLE IF NOT EXISTS reminders (
       id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL, rdate TEXT NOT NULL, note TEXT, created_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS stage_progress (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      lesson_id INTEGER NOT NULL,
+      chapter_index INTEGER NOT NULL,
+      item_index INTEGER NOT NULL,
+      score INTEGER DEFAULT 0,
+      completed_at TIMESTAMP DEFAULT NOW(),
+      UNIQUE(user_id, lesson_id, chapter_index, item_index)
     );
   `);
 }
@@ -155,7 +175,7 @@ module.exports = {
     let pgSql = toPgSql(sql);
     // Chi them RETURNING id neu bang co cot id (sessions thi khong co — PK la token)
     const tbl = (pgSql.match(/^\s*INSERT INTO (\w+)/i) || [])[1] || '';
-    if (['users', 'subjects', 'lessons', 'analyses', 'points', 'reminders'].includes(tbl.toLowerCase())
+    if (['users', 'subjects', 'lessons', 'analyses', 'points', 'reminders', 'stage_progress'].includes(tbl.toLowerCase())
         && !pgSql.toLowerCase().includes('returning'))
       pgSql += ' RETURNING id';
     const r = await pgQueryRetry(pgSql, params);

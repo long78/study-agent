@@ -218,7 +218,7 @@ function fitContentForLimit(content, maxChars) {
 async function buildPrompt(subject, lesson) {
   return `Bạn là gia sư ôn thi. Hãy đọc và phân tích TOÀN BỘ nội dung bài học bên dưới, không bỏ sót phần nào, để học sinh đạt mục tiêu ${subject.aim_score || 8}/10, hình thức thi “${subject.format}”, ngày thi ${subject.exam_date || 'chưa rõ'}.` +
     ` Trả về CHÍNH XÁC một JSON có các trường: ` +
-    `(1) chapters: mảng chia ĐỦ nội dung toàn bài thành 3-8 chương/đoạn theo đúng tiêu đề (bài, chương, mục...) hoặc chủ đề trong bài; mỗi chương là {title (tên chương), knowledge (mảng 3-8 chuỗi, kiến thức trọng tâm của RIÊNG chương đó), drills (mảng 2-3 chuỗi, dạng bài tập nên luyện của RIÊNG chương đó, nêu cụ thể kiểu bài như “Tìm GTNN-GTLN của f(x)=…”), quiz (mảng 5-10 câu {q, options (mảng 4 chuỗi), answer (số 0-3 là chỉ số đáp án đúng)}, câu bám sát nội dung chương đó, trộn các độ khó dễ-vừa-khó và không lặp ý)}; ` +
+    `(1) chapters: mảng chia ĐỦ nội dung toàn bài thành 3-8 chương/đoạn theo đúng tiêu đề (bài, chương, mục...) hoặc chủ đề trong bài; mỗi chương là {title (tên chương), knowledge (mảng 3-8 chuỗi, kiến thức trọng tâm của RIÊNG chương đó), drills (mảng 2-3 chuỗi, dạng bài tập nên luyện của RIÊNG chương đó, nêu cụ thể kiểu bài như “Tìm GTNN-GTLN của f(x)=…”), quiz (mảng 5-10 câu {q, options (mảng 4 chuỗi), answer (số 0-3 là chỉ số đáp án đúng)}, câu bám sát nội dung chương đó, trộn các độ khó dễ-vừa-khó và không lặp ý), subLessons (mảng 1-4 bài học nhỏ của RIÊNG chương đó — chương ngắn chỉ cần 1 bài, chương dài nhiều mục thì tách 2-4 bài; mỗi bài là {title (tên bài, vd "Bài 1: ..."), summary (mảng 2-4 ý kiến thức cốt lõi của bài), drill (1 yêu cầu thực hành ngắn cho bài), quizIndices (mảng chỉ số 0-based trỏ vào mảng quiz của chương thuộc bài này)})}; ` +
     `(2) knowledge: mảng 5-8 chuỗi, kiến thức quan trọng nhất của cả bài (chọn từ các chương); ` +
     `(3) practice: mảng 3 chuỗi nhiệm vụ thực hành; ` +
     `(4) roadmap: mảng 3-5 bước, mỗi bước {phase (số), title, items (mảng chuỗi), est (ước lượng thời gian)}, có cân nhắc mục tiêu điểm và ngày thi; ` +
@@ -511,6 +511,12 @@ function normalizeAnalysis(out) {
       q: String(q.q || ''), options: Array.isArray(q.options) ? q.options : [],
       answer: Number(q.answer) || 0,
     })),
+    subLessons: Array.isArray(c.subLessons) ? c.subLessons.map((sl, si) => ({
+      title: String(sl?.title || `Bài ${si + 1}`),
+      summary: Array.isArray(sl?.summary) ? sl.summary.map(String) : [],
+      drill: sl?.drill ? String(sl.drill) : '',
+      quizIndices: Array.isArray(sl?.quizIndices) ? sl.quizIndices.map(Number).filter(Number.isInteger) : [],
+    })) : [],
   }));
   out.mcqs = out.chapters.flatMap(c => c.quiz);
   out.knowledge = Array.isArray(out.knowledge) ? out.knowledge : [];
@@ -518,6 +524,138 @@ function normalizeAnalysis(out) {
   out.roadmap = Array.isArray(out.roadmap) ? out.roadmap : [];
   out.tips = Array.isArray(out.tips) ? out.tips : [];
   return out;
+}
+
+// ---------------- Xay dung danh sach Man (Chuong) & Bai nho ----------------
+function deriveUnitTitle(snippet, unitIdx, unitCount) {
+  const clean = String(snippet || '').replace(/^[-•*\d.)\s]+/, '').trim();
+  if (clean) {
+    const colonLead = clean.split(/[:—–]/)[0].trim();
+    if (colonLead.length >= 6 && colonLead.length <= 44) {
+      return `Bài ${unitIdx + 1}: ${colonLead}`;
+    }
+    const commaLead = clean.split(/[;,(]/)[0].trim();
+    if (commaLead.length >= 8 && commaLead.length <= 44) {
+      return `Bài ${unitIdx + 1}: ${commaLead}`;
+    }
+    if (clean.length <= 44) {
+      return `Bài ${unitIdx + 1}: ${clean}`;
+    }
+    const cut = clean.slice(0, 42).replace(/\s+\S*$/, '').trim();
+    if (cut.length >= 6) {
+      return `Bài ${unitIdx + 1}: ${cut}…`;
+    }
+  }
+  if (unitCount === 1) return 'Bài 1: Trọng tâm & Thử thách chương';
+  const fallbacks = ['Nền tảng & Khái niệm', 'Phân tích & Vận dụng', 'Luyện tập nâng cao', 'Tổng hợp & Đánh giá'];
+  return `Bài ${unitIdx + 1}: ${fallbacks[unitIdx % fallbacks.length]}`;
+}
+
+function splitArrayEvenly(arr, parts) {
+  const list = Array.isArray(arr) ? arr : [];
+  const res = Array.from({ length: parts }, () => []);
+  if (!list.length) return res;
+  const base = Math.floor(list.length / parts);
+  let rem = list.length % parts;
+  let cursor = 0;
+  for (let i = 0; i < parts; i++) {
+    const take = base + (rem > 0 ? 1 : 0);
+    if (rem > 0) rem--;
+    res[i] = list.slice(cursor, cursor + take);
+    cursor += take;
+  }
+  return res;
+}
+
+function buildStageChapters(analysisData, lessonTitle) {
+  const d = analysisData || {};
+  const rawChapters = Array.isArray(d.chapters) && d.chapters.length
+    ? d.chapters
+    : (Array.isArray(d.roadmap) && d.roadmap.length
+      ? d.roadmap.map((r, ri) => ({
+          title: r.title ? `Chương ${ri + 1}: ${r.title}` : `Chương ${ri + 1}`,
+          knowledge: Array.isArray(r.items) && r.items.length
+            ? r.items
+            : (Array.isArray(d.knowledge) ? d.knowledge.slice(ri * 2, ri * 2 + 3) : []),
+          drills: Array.isArray(d.practice) && d.practice[ri] ? [d.practice[ri]] : [],
+          quiz: [],
+          subLessons: [],
+        }))
+      : [{
+          title: lessonTitle || 'Chương 1: Kiến thức trọng tâm',
+          knowledge: Array.isArray(d.knowledge) ? d.knowledge : [],
+          drills: Array.isArray(d.practice) ? d.practice : [],
+          quiz: Array.isArray(d.mcqs) ? d.mcqs : [],
+          subLessons: [],
+        }]);
+
+  return rawChapters.map((ch, ci) => {
+    const kList = Array.isArray(ch.knowledge) ? ch.knowledge : [];
+    const drList = Array.isArray(ch.drills) ? ch.drills : [];
+    const qList = Array.isArray(ch.quiz) ? ch.quiz : [];
+    const explicit = Array.isArray(ch.subLessons) && ch.subLessons.length ? ch.subLessons : null;
+
+    let units = [];
+    if (explicit) {
+      const usedQ = new Set();
+      units = explicit.map((sl, ui) => {
+        const pickedQ = (sl.quizIndices || [])
+          .filter((idx) => idx >= 0 && idx < qList.length && !usedQ.has(idx))
+          .map((idx) => { usedQ.add(idx); return qList[idx]; });
+        return {
+          unitIndex: ui,
+          title: String(sl.title || `Bài ${ui + 1}`),
+          summary: Array.isArray(sl.summary) && sl.summary.length ? sl.summary : [],
+          drill: sl.drill || drList[ui % Math.max(1, drList.length)] || '',
+          quiz: pickedQ,
+        };
+      });
+      // Distribute any unassigned quiz questions across units
+      const leftoverQ = qList.filter((_, idx) => !usedQ.has(idx));
+      if (leftoverQ.length && units.length) {
+        leftoverQ.forEach((q, idx) => {
+          units[idx % units.length].quiz.push(q);
+        });
+      }
+      // Ensure every unit has summary items
+      const kChunks = splitArrayEvenly(kList, units.length);
+      units.forEach((u, ui) => {
+        if (!u.summary.length) u.summary = kChunks[ui].length ? kChunks[ui] : kList.slice(0, 2);
+      });
+    } else {
+      // Auto-determine variable lesson count (1-4) based on chapter depth/content
+      let unitCount = 1;
+      if (qList.length >= 9 || (kList.length >= 8 && drList.length >= 3)) unitCount = 4;
+      else if (kList.length >= 6 || qList.length >= 6 || (drList.length >= 3 && kList.length >= 5)) unitCount = 3;
+      else if (kList.length >= 4 || qList.length >= 4 || drList.length >= 2) unitCount = 2;
+      else unitCount = 1;
+
+      const kChunks = splitArrayEvenly(kList, unitCount);
+      const dChunks = splitArrayEvenly(drList, unitCount);
+      const qChunks = splitArrayEvenly(qList, unitCount);
+
+      units = Array.from({ length: unitCount }, (_, ui) => {
+        const sum = kChunks[ui].length ? kChunks[ui] : (kList.length ? [kList[ui % kList.length]] : ['Ôn tập kiến thức trọng tâm của phần này.']);
+        const dr = dChunks[ui]?.[0] || drList[ui % Math.max(1, drList.length)] || 'Tự tổng kết lại các ý chính và ví dụ minh họa của bài này.';
+        return {
+          unitIndex: ui,
+          title: deriveUnitTitle(sum[0] || dr, ui, unitCount),
+          summary: sum,
+          drill: dr,
+          quiz: qChunks[ui] || [],
+        };
+      });
+    }
+
+    return {
+      chapterIndex: ci,
+      title: String(ch.title || `Chương ${ci + 1}`),
+      knowledgeCount: kList.length,
+      drillCount: drList.length,
+      quizCount: qList.length,
+      units,
+    };
+  });
 }
 
 // ---------------- He thong diem (man choi) ----------------
@@ -818,6 +956,311 @@ const api = {
     const r = await db.run('INSERT INTO reminders (user_id, title, rdate, note) VALUES (?,?,?,?)', [user.id, title, rdate, note || null]);
     return { ok: true, data: { id: Number(r.lastInsertRowid) } };
   },
+
+  // ---------------- Ban do Man choi (Chuong -> Bai, mo khoa tuan tu) ----------------
+  async listStages(req, user) {
+    const lessons = await db.all(
+      'SELECT l.id, l.title, l.subject_id, s.name sname, s.format FROM lessons l JOIN subjects s ON s.id=l.subject_id WHERE l.user_id=? ORDER BY l.id DESC',
+      [user.id]
+    );
+    const progRows = await db.all(
+      'SELECT lesson_id, chapter_index, item_index, score FROM stage_progress WHERE user_id=?',
+      [user.id]
+    );
+    const progMap = new Map();
+    for (const row of progRows) {
+      const key = `${row.lesson_id}:${row.chapter_index}:${row.item_index}`;
+      progMap.set(key, Number(row.score) || 0);
+    }
+
+    const courses = [];
+    for (const l of lessons) {
+      const anaRow = await db.get(
+        'SELECT engine, data FROM analyses WHERE user_id=? AND lesson_id=? ORDER BY id DESC LIMIT 1',
+        [user.id, l.id]
+      );
+      if (!anaRow) continue;
+      let parsed = {};
+      try { parsed = JSON.parse(anaRow.data); } catch { parsed = {}; }
+      const rawChapters = buildStageChapters(parsed, l.title);
+
+      let prevChapterCompleted = true;
+      let clearedChapters = 0;
+      let totalUnits = 0;
+      let completedUnits = 0;
+
+      const chapters = rawChapters.map((ch) => {
+        const ci = ch.chapterIndex;
+        const chapterMarkedDone = progMap.has(`${l.id}:${ci}:-1`);
+        const chapterUnlocked = ci === 0 || prevChapterCompleted;
+
+        let prevUnitCompleted = true;
+        const units = ch.units.map((u) => {
+          const ui = u.unitIndex;
+          const done = chapterMarkedDone || progMap.has(`${l.id}:${ci}:${ui}`);
+          const unlocked = chapterUnlocked && (ui === 0 || prevUnitCompleted);
+          if (done) completedUnits++;
+          totalUnits++;
+          prevUnitCompleted = done;
+          return {
+            unitIndex: ui,
+            title: u.title,
+            summary: u.summary,
+            drill: u.drill,
+            quiz: (u.quiz || []).map((q, qi) => ({
+              qIndex: qi,
+              q: q.q,
+              options: q.options || [],
+            })),
+            completed: done,
+            unlocked,
+          };
+        });
+
+        const chapterCompleted = chapterMarkedDone || (units.length > 0 && units.every(u => u.completed));
+        if (chapterCompleted) clearedChapters++;
+        prevChapterCompleted = chapterCompleted;
+
+        return {
+          chapterIndex: ci,
+          title: ch.title,
+          unlocked: chapterUnlocked,
+          completed: chapterCompleted,
+          status: chapterCompleted ? 'cleared' : (chapterUnlocked ? 'active' : 'locked'),
+          completedUnits: units.filter(u => u.completed).length,
+          totalUnits: units.length,
+          units,
+        };
+      });
+
+      courses.push({
+        lessonId: l.id,
+        subjectId: l.subject_id,
+        subjectName: l.sname,
+        format: l.format,
+        title: l.title,
+        engine: anaRow.engine,
+        clearedChapters,
+        totalChapters: chapters.length,
+        completedUnits,
+        totalUnits,
+        chapters,
+      });
+    }
+
+    // Gop gon cac ban sao cung (subjectId, title) neu nguoi dung tung tai trung truoc day:
+    // uu tien ban da co tien do hoc -> ban AI co nhieu chuong nhat -> ban moi nhat
+    const bestByKey = new Map();
+    for (const c of courses) {
+      const k = `${c.subjectId}::${normalizeName(c.title)}`;
+      const prev = bestByKey.get(k);
+      if (!prev) {
+        bestByKey.set(k, c);
+        continue;
+      }
+      const score = (x) =>
+        (x.completedUnits > 0 ? 10000 + x.completedUnits * 10 : 0) +
+        (x.engine && x.engine !== 'local' ? 1000 : 0) +
+        x.totalChapters * 20;
+      if (score(c) > score(prev)) bestByKey.set(k, c);
+    }
+    const dedupedCourses = Array.from(bestByKey.values());
+
+    return {
+      ok: true,
+      data: {
+        totalPoints: await totalPoints(user.id),
+        courses: dedupedCourses,
+      },
+    };
+  },
+
+  async stageQuizCheck(req, user, body) {
+    const lessonId = Number(body.lessonId);
+    const chapterIndex = Number(body.chapterIndex);
+    const unitIndex = Number(body.unitIndex);
+    const qIndex = Number(body.qIndex);
+    const choice = Number(body.choice);
+
+    const lesson = await db.get('SELECT id, title FROM lessons WHERE id=? AND user_id=?', [lessonId, user.id]);
+    if (!lesson) return { ok: false, status: 404, error: 'Không tìm thấy bài học.' };
+    const anaRow = await db.get(
+      'SELECT data FROM analyses WHERE user_id=? AND lesson_id=? ORDER BY id DESC LIMIT 1',
+      [user.id, lessonId]
+    );
+    if (!anaRow) return { ok: false, status: 404, error: 'Chưa có dữ liệu phân tích.' };
+    const chapters = buildStageChapters(JSON.parse(anaRow.data), lesson.title);
+    const ch = chapters[chapterIndex];
+    const unit = ch?.units?.[unitIndex];
+    const q = unit?.quiz?.[qIndex];
+    if (!q) return { ok: false, status: 404, error: 'Câu hỏi không tồn tại.' };
+
+    const correct = choice === Number(q.answer);
+    let xpEarned = 0;
+    if (correct) {
+      const reasonKey = `sq_${chapterIndex}_${unitIndex}_${qIndex}`;
+      const exist = Number((await db.get(
+        'SELECT COUNT(*) n FROM points WHERE user_id=? AND lesson_id=? AND reason=?',
+        [user.id, lessonId, reasonKey]
+      )).n) > 0;
+      if (!exist) {
+        await db.run('INSERT INTO points (user_id, lesson_id, amount, reason) VALUES (?,?,?,?)',
+          [user.id, lessonId, 10, reasonKey]);
+        xpEarned = 10;
+      }
+      // Dong bo co 'quiz' de tab Tien do cap nhat
+      const hasQuizFlag = Number((await db.get(
+        'SELECT COUNT(*) n FROM points WHERE user_id=? AND lesson_id=? AND reason=?',
+        [user.id, lessonId, 'quiz']
+      )).n) > 0;
+      if (!hasQuizFlag) {
+        await grantPoints(user.id, lessonId, 'quiz');
+      }
+    }
+    return {
+      ok: true,
+      data: {
+        correct,
+        answer: Number(q.answer),
+        xpEarned,
+        totalPoints: await totalPoints(user.id),
+      },
+    };
+  },
+
+  async completeStageUnit(req, user, body) {
+    const lessonId = Number(body.lessonId);
+    const chapterIndex = Number(body.chapterIndex);
+    const unitIndex = Number(body.unitIndex);
+    const score = Number(body.score) || 100;
+
+    const lesson = await db.get('SELECT id, title FROM lessons WHERE id=? AND user_id=?', [lessonId, user.id]);
+    if (!lesson) return { ok: false, status: 404, error: 'Không tìm thấy bài học.' };
+    const anaRow = await db.get(
+      'SELECT data FROM analyses WHERE user_id=? AND lesson_id=? ORDER BY id DESC LIMIT 1',
+      [user.id, lessonId]
+    );
+    if (!anaRow) return { ok: false, status: 404, error: 'Chưa có phân tích để mở màn.' };
+
+    const chapters = buildStageChapters(JSON.parse(anaRow.data), lesson.title);
+    const ch = chapters[chapterIndex];
+    if (!ch || !ch.units[unitIndex]) {
+      return { ok: false, status: 404, error: 'Màn chơi hoặc bài học không tồn tại.' };
+    }
+
+    // Kiem tra thu tu mo khoa chuong truoc
+    if (chapterIndex > 0) {
+      const prevCh = chapters[chapterIndex - 1];
+      const prevRows = await db.all(
+        'SELECT item_index FROM stage_progress WHERE user_id=? AND lesson_id=? AND chapter_index=?',
+        [user.id, lessonId, chapterIndex - 1]
+      );
+      const prevSet = new Set(prevRows.map(r => Number(r.item_index)));
+      const prevDone = prevSet.has(-1) || prevCh.units.every(u => prevSet.has(u.unitIndex));
+      if (!prevDone) {
+        return { ok: false, status: 403, error: `Bạn cần hoàn thành Màn ${chapterIndex} trước khi mở khóa màn này.` };
+      }
+    }
+
+    // Kiem tra thu tu mo khoa bai truoc trong cung chuong
+    if (unitIndex > 0) {
+      const prevUnitDone = await db.get(
+        'SELECT id FROM stage_progress WHERE user_id=? AND lesson_id=? AND chapter_index=? AND item_index IN (?, -1)',
+        [user.id, lessonId, chapterIndex, unitIndex - 1]
+      );
+      if (!prevUnitDone) {
+        return { ok: false, status: 403, error: `Hãy hoàn thành Bài ${unitIndex} trước khi sang Bài ${unitIndex + 1}.` };
+      }
+    }
+
+    // Luu tien do bai hoc (idempotent)
+    const existUnit = await db.get(
+      'SELECT id FROM stage_progress WHERE user_id=? AND lesson_id=? AND chapter_index=? AND item_index=?',
+      [user.id, lessonId, chapterIndex, unitIndex]
+    );
+    let xpEarned = 0;
+    const alreadyCompleted = !!existUnit;
+    if (!existUnit) {
+      await db.run(
+        'INSERT INTO stage_progress (user_id, lesson_id, chapter_index, item_index, score) VALUES (?,?,?,?,?)',
+        [user.id, lessonId, chapterIndex, unitIndex, score]
+      );
+      const uReason = `unit_${chapterIndex}_${unitIndex}`;
+      const hasUp = Number((await db.get(
+        'SELECT COUNT(*) n FROM points WHERE user_id=? AND lesson_id=? AND reason=?',
+        [user.id, lessonId, uReason]
+      )).n) > 0;
+      if (!hasUp) {
+        await db.run('INSERT INTO points (user_id, lesson_id, amount, reason) VALUES (?,?,?,?)',
+          [user.id, lessonId, 15, uReason]);
+        xpEarned += 15;
+      }
+    }
+
+    // Kiem tra xem da hoan thanh TAT CA cac bai trong chuong nay chua
+    const doneRows = await db.all(
+      'SELECT item_index FROM stage_progress WHERE user_id=? AND lesson_id=? AND chapter_index=?',
+      [user.id, lessonId, chapterIndex]
+    );
+    const doneSet = new Set(doneRows.map(r => Number(r.item_index)));
+    const allUnitsDone = ch.units.every(u => doneSet.has(u.unitIndex));
+    let chapterJustCompleted = false;
+    let chapterCompleted = doneSet.has(-1) || allUnitsDone;
+
+    if (allUnitsDone && !doneSet.has(-1)) {
+      await db.run(
+        'INSERT INTO stage_progress (user_id, lesson_id, chapter_index, item_index, score) VALUES (?,?,?,-1,100)',
+        [user.id, lessonId, chapterIndex]
+      );
+      chapterJustCompleted = true;
+      chapterCompleted = true;
+      const cReason = `chapter_${chapterIndex}`;
+      const hasCp = Number((await db.get(
+        'SELECT COUNT(*) n FROM points WHERE user_id=? AND lesson_id=? AND reason=?',
+        [user.id, lessonId, cReason]
+      )).n) > 0;
+      if (!hasCp) {
+        await db.run('INSERT INTO points (user_id, lesson_id, amount, reason) VALUES (?,?,?,?)',
+          [user.id, lessonId, 50, cReason]);
+        xpEarned += 50;
+      }
+    }
+
+    // Dong bo trang thai voi tab Tien do khi hoan thanh toan bo cac chuong cua bai hoc
+    const allClearedRows = await db.all(
+      'SELECT DISTINCT chapter_index FROM stage_progress WHERE user_id=? AND lesson_id=? AND item_index=-1',
+      [user.id, lessonId]
+    );
+    const allChaptersCompleted = chapters.length > 0 && allClearedRows.length >= chapters.length;
+    if (allChaptersCompleted) {
+      for (const rType of ['quiz', 'practice']) {
+        const hasFlag = Number((await db.get(
+          'SELECT COUNT(*) n FROM points WHERE user_id=? AND lesson_id=? AND reason=?',
+          [user.id, lessonId, rType]
+        )).n) > 0;
+        if (!hasFlag) await grantPoints(user.id, lessonId, rType);
+      }
+    }
+
+    const nextChapterIndex = (chapterCompleted && chapterIndex + 1 < chapters.length)
+      ? chapterIndex + 1
+      : null;
+
+    return {
+      ok: true,
+      data: {
+        unitCompleted: true,
+        alreadyCompleted,
+        chapterCompleted,
+        chapterJustCompleted,
+        unlockedNextChapter: chapterJustCompleted ? nextChapterIndex : null,
+        nextUnitIndex: (!chapterCompleted && unitIndex + 1 < ch.units.length) ? unitIndex + 1 : null,
+        allChaptersCompleted,
+        xpEarned,
+        totalPoints: await totalPoints(user.id),
+      },
+    };
+  },
 };
 
 // ---------------- HTTP (chay ca local Node.js lan Vercel Serverless) ----------------
@@ -901,6 +1344,9 @@ async function handler(req, res) {
       'quiz': (req, user, body) => api.answerQuiz(req, user, body),
       'practice': (req, user, body, id) => api.logPractice(req, user, id),
       'progress': (req, user) => api.progress(req, user),
+      'stages': (req, user, body) => p.length === 1 ? api.listStages(req, user)
+        : p[1] === 'complete-unit' ? api.completeStageUnit(req, user, body)
+        : p[1] === 'quiz-check' ? api.stageQuizCheck(req, user, body) : null,
       'schedule': (req, user, body) => p.length === 1 ? api.listReminders(req, user) : api.addReminder(req, user, body),
     };
     let fn = handlers[p[0]];

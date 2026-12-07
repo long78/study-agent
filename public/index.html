@@ -397,7 +397,13 @@
                 </span>
                 <span>Phân tích theo chương &amp; Quiz tương tác</span>
               </div>
-              <span class="badge badge-mcq" id="agEngineBadge">AI Ready</span>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span class="badge badge-mcq" id="agEngineBadge">AI Ready</span>
+                <button type="button" class="btn btn-amber btn-sm" id="btnGoStageMap">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  <span>Chơi theo màn (Chương) →</span>
+                </button>
+              </div>
             </div>
             <div id="agChap"></div>
           </div>
@@ -513,16 +519,26 @@
       </div>
     </section>
 
-    <!-- ===== 4. MÀN CHƠI ===== -->
+    <!-- ===== 4. MÀN CHƠI (BẢN ĐỒ CHƯƠNG) ===== -->
     <section id="s-stages" class="view-panel hide">
       <div class="page-hero">
         <div>
           <h1>Bản đồ màn chơi</h1>
-          <p>Mỗi bài học là một nhiệm vụ 3 chặng: Phân tích → Quiz → Thực hành. Hoàn tất cả 3 để thanh chương và nhận thưởng <strong>+50 XP</strong>.</p>
+          <p>Mỗi màn là <strong>1 chương</strong> gồm các bài học nhỏ tùy theo độ sâu của chương. Hoàn thành xong màn hiện tại để kích hoạt mũi tên năng lượng mở khóa màn kế tiếp (<strong>+50 XP</strong> mỗi chương).</p>
         </div>
+        <button type="button" class="btn btn-ghost btn-sm hide" id="btnOpenStageAnalysis">
+          <span>Xem phân tích chi tiết →</span>
+        </button>
       </div>
 
-      <div id="stageList" class="stages-grid"></div>
+      <!-- Course Selector Strip -->
+      <div id="stageCourseBar" class="stage-course-bar hide"></div>
+
+      <!-- Campaign Progress HUD -->
+      <div id="stageHud" class="card-3d stage-hud hide"></div>
+
+      <!-- Winding Stage Map -->
+      <div id="stageList" class="stage-map-shell"></div>
     </section>
 
     <!-- ===== 5. TIẾN ĐỘ ===== -->
@@ -620,6 +636,34 @@
     </div>
   </div>
 </aside>
+
+<!-- ==================== STAGE PLAY MODAL (CHƯƠNG -> CÁC BÀI) ==================== -->
+<div class="stage-modal-backdrop hide" id="stageModal" role="dialog" aria-modal="true" aria-labelledby="smChapterTitle">
+  <div class="stage-modal-dialog">
+    <div class="stage-modal-head">
+      <div class="stage-modal-title-wrap">
+        <div class="stage-modal-badges">
+          <span class="badge badge-mcq mono" id="smStageBadge">MÀN 01</span>
+          <span class="badge badge-neutral" id="smUnitCountBadge">3 bài</span>
+        </div>
+        <h2 id="smChapterTitle">Tên chương</h2>
+        <p id="smChapterMeta">Đang chinh phục bài 1</p>
+      </div>
+      <button type="button" class="stage-modal-close" id="smClose" aria-label="Đóng màn chơi">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <!-- Inner Lessons Stepper (1 hoặc nhiều bài tùy chương) -->
+    <div class="stage-unit-stepper" id="smStepper"></div>
+
+    <!-- Active Lesson Content + Drill + Interactive Quiz -->
+    <div class="stage-modal-body" id="smBody"></div>
+
+    <!-- Footer Action Bar -->
+    <div class="stage-modal-foot" id="smFoot"></div>
+  </div>
+</div>
 
 <!-- Toast Notification -->
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
