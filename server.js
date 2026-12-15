@@ -1063,6 +1063,25 @@ const api = {
     const r = await db.run('INSERT INTO reminders (user_id, title, rdate, note) VALUES (?,?,?,?)', [user.id, title, rdate, note || null]);
     return { ok: true, data: { id: Number(r.lastInsertRowid) } };
   },
+  async deleteReminder(req, user, id) {
+    await db.run('DELETE FROM reminders WHERE id=? AND user_id=?', [id, user.id]);
+    return { ok: true, data: { deleted: true } };
+  },
+  async listLessons(req, user) {
+    const rows = await db.all(
+      `SELECT l.id, l.title, l.subject_id, l.created_at, s.name AS sname, s.format
+       FROM lessons l JOIN subjects s ON s.id=l.subject_id
+       WHERE l.user_id=? ORDER BY l.id DESC`,
+      [user.id]
+    );
+    const anaIds = new Set(
+      (await db.all('SELECT DISTINCT lesson_id FROM analyses WHERE user_id=?', [user.id])).map((r) => Number(r.lesson_id))
+    );
+    return {
+      ok: true,
+      data: rows.map((r) => ({ ...r, has_analysis: anaIds.has(Number(r.id)) })),
+    };
+  },
 
   // ---------------- Ban do Man choi (Chuong -> Bai, mo khoa tuan tu) ----------------
   async listStages(req, user) {
@@ -1368,7 +1387,600 @@ const api = {
       },
     };
   },
+
+  // ---------------- PRO MAX VIP: Study Sessions (Luu gio hoc thuc te vao Neon/SQLite) ----------------
+  async listStudySessions(req, user) {
+    const rows = await db.all(
+      `SELECT ss.id, ss.subject_id, ss.lesson_id, ss.duration_sec, ss.mode, ss.note, ss.started_at, ss.ended_at,
+              s.name AS subject_name
+       FROM study_sessions ss
+       LEFT JOIN subjects s ON s.id = ss.subject_id
+       WHERE ss.user_id=?
+       ORDER BY ss.id DESC LIMIT 60`,
+      [user.id]
+    );
+    const todayKey = vnDateKey(new Date());
+    const weekAgoMs = Date.now() - 6 * 86400000;
+    let todaySec = 0, weekSec = 0, totalSec = 0;
+    for (const r of rows) {
+      const sec = Number(r.duration_sec) || 0;
+      totalSec += sec;
+      const dKey = vnDateKey(r.ended_at || r.started_at);
+      if (dKey === todayKey) todaySec += sec;
+      const tMs = parseTsMs(r.ended_at || r.started_at);
+      if (tMs >= weekAgoMs) weekSec += sec;
+    }
+    return { ok: true, data: { sessions: rows, todaySec, weekSec, totalSec, sessionCount: rows.length } };
+  },
+
+  async addStudySession(req, user, body) {
+    const rawSec = Math.round(Number(body.duration_sec) || 0);
+    if (rawSec < 10) return { ok: false, status: 400, error: 'Phiên học cần tối thiểu 10 giây.' };
+    const durationSec = Math.min(43200, rawSec);
+    const mode = ['pomodoro', 'deep_focus', 'exam_sim', 'manual'].includes(body.mode) ? body.mode : 'pomodoro';
+    const subjectId = body.subject_id ? Number(body.subject_id) : null;
+    const lessonId = body.lesson_id ? Number(body.lesson_id) : null;
+    const note = body.note ? String(body.note).trim().slice(0, 220) : null;
+    const endDate = new Date();
+    const startDate = body.started_at ? new Date(body.started_at) : new Date(endDate.getTime() - durationSec * 1000);
+    const startedIso = isNaN(startDate.getTime()) ? new Date(endDate.getTime() - durationSec * 1000).toISOString() : startDate.toISOString();
+    const endedIso = endDate.toISOString();
+
+    const r = await db.run(
+      'INSERT INTO study_sessions (user_id, subject_id, lesson_id, duration_sec, mode, note, started_at, ended_at) VALUES (?,?,?,?,?,?,?,?)',
+      [user.id, subjectId, lessonId, durationSec, mode, note, startedIso, endedIso]
+    );
+    const mins = Math.max(1, Math.round(durationSec / 60));
+    const xpEarned = Math.min(120, Math.max(5, mins));
+    await db.run(
+      'INSERT INTO points (user_id, lesson_id, amount, reason) VALUES (?,?,?,?)',
+      [user.id, lessonId, xpEarned, 'focus']
+    );
+    return {
+      ok: true,
+      data: {
+        id: Number(r.lastInsertRowid),
+        duration_sec: durationSec,
+        mode,
+        xpEarned,
+        totalPoints: await totalPoints(user.id),
+      },
+    };
+  },
+
+  async deleteStudySession(req, user, id) {
+    await db.run('DELETE FROM study_sessions WHERE id=? AND user_id=?', [id, user.id]);
+    return { ok: true, data: { deleted: true } };
+  },
+
+  // ---------------- PRO MAX VIP: Analytics, Streak & 12-Week Heatmap ----------------
+  async analytics(req, user) {
+    const [sessions, ptsRows, subjects, cards, pref] = await Promise.all([
+      db.all(
+        `SELECT ss.id, ss.subject_id, ss.lesson_id, ss.duration_sec, ss.mode, ss.note, ss.started_at, ss.ended_at,
+                s.name AS subject_name
+         FROM study_sessions ss LEFT JOIN subjects s ON s.id = ss.subject_id
+         WHERE ss.user_id=? ORDER BY ss.id DESC`,
+        [user.id]
+      ),
+      db.all('SELECT amount, reason, created_at FROM points WHERE user_id=?', [user.id]),
+      db.all('SELECT id, name, format FROM subjects WHERE user_id=?', [user.id]),
+      db.all('SELECT id, repetitions, next_review_at FROM flashcards WHERE user_id=?', [user.id]),
+      db.get('SELECT daily_goal_min FROM user_prefs WHERE user_id=?', [user.id]),
+    ]);
+
+    const dailyGoalMin = Number(pref?.daily_goal_min) || 120;
+    const dayMap = new Map(); // YYYY-MM-DD -> { min, xp, sessions }
+    const bumpDay = (key) => {
+      if (!key) return null;
+      if (!dayMap.has(key)) dayMap.set(key, { min: 0, xp: 0, sessions: 0 });
+      return dayMap.get(key);
+    };
+
+    let totalSec = 0;
+    const subMap = new Map();
+    for (const s of subjects) subMap.set(Number(s.id), { subjectId: Number(s.id), name: s.name, sec: 0, sessions: 0 });
+    const uncategorized = { subjectId: 0, name: 'Tự học chung', sec: 0, sessions: 0 };
+
+    for (const ss of sessions) {
+      const sec = Number(ss.duration_sec) || 0;
+      totalSec += sec;
+      const d = bumpDay(vnDateKey(ss.ended_at || ss.started_at));
+      if (d) { d.min += sec / 60; d.sessions += 1; }
+      const sid = Number(ss.subject_id || 0);
+      if (sid && subMap.has(sid)) {
+        const entry = subMap.get(sid);
+        entry.sec += sec;
+        entry.sessions += 1;
+      } else {
+        uncategorized.sec += sec;
+        uncategorized.sessions += 1;
+      }
+    }
+
+    for (const p of ptsRows) {
+      const d = bumpDay(vnDateKey(p.created_at));
+      if (d) d.xp += Number(p.amount) || 0;
+    }
+
+    // Build 84-day (12 weeks) heatmap in VN timezone
+    const nowVn = new Date(Date.now() + 7 * 3600000);
+    const todayKey = nowVn.toISOString().slice(0, 10);
+    const heatmap = [];
+    for (let i = 83; i >= 0; i--) {
+      const dt = new Date(nowVn.getTime() - i * 86400000);
+      const key = dt.toISOString().slice(0, 10);
+      const rec = dayMap.get(key) || { min: 0, xp: 0, sessions: 0 };
+      const score = rec.min + rec.xp * 0.4;
+      let level = 0;
+      if (score >= 90) level = 4;
+      else if (score >= 45) level = 3;
+      else if (score >= 20) level = 2;
+      else if (score > 0) level = 1;
+      heatmap.push({ date: key, minutes: Math.round(rec.min), xp: rec.xp, sessions: rec.sessions, level });
+    }
+
+    // Weekly 7-day bars
+    const dayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    const weeklyBars = [];
+    let weekMin = 0;
+    for (let i = 6; i >= 0; i--) {
+      const dt = new Date(nowVn.getTime() - i * 86400000);
+      const key = dt.toISOString().slice(0, 10);
+      const rec = dayMap.get(key) || { min: 0, xp: 0, sessions: 0 };
+      const mins = Math.round(rec.min);
+      weekMin += mins;
+      weeklyBars.push({
+        date: key,
+        label: dayNames[dt.getUTCDay()],
+        minutes: mins,
+        xp: rec.xp,
+        isToday: i === 0,
+      });
+    }
+
+    // Compute currentStreak & bestStreak
+    const activeDates = Array.from(dayMap.entries())
+      .filter(([, v]) => v.min > 0 || v.xp > 0)
+      .map(([k]) => k)
+      .sort();
+    const activeSet = new Set(activeDates);
+
+    let currentStreak = 0;
+    let cursorOffset = activeSet.has(todayKey) ? 0 : 1;
+    while (true) {
+      const key = new Date(nowVn.getTime() - cursorOffset * 86400000).toISOString().slice(0, 10);
+      if (activeSet.has(key)) {
+        currentStreak++;
+        cursorOffset++;
+      } else break;
+    }
+
+    let bestStreak = 0;
+    let run = 0;
+    let prevMs = null;
+    for (const k of activeDates) {
+      const ms = Date.parse(k + 'T00:00:00Z');
+      if (prevMs !== null && ms - prevMs === 86400000) run++;
+      else run = 1;
+      if (run > bestStreak) bestStreak = run;
+      prevMs = ms;
+    }
+
+    const todayRec = dayMap.get(todayKey) || { min: 0, xp: 0, sessions: 0 };
+    const subjectBreakdown = Array.from(subMap.values())
+      .concat(uncategorized.sec > 0 ? [uncategorized] : [])
+      .filter((x) => x.sec > 0)
+      .sort((a, b) => b.sec - a.sec)
+      .map((x) => ({
+        subjectId: x.subjectId,
+        name: x.name,
+        minutes: Math.round(x.sec / 60),
+        hours: Number((x.sec / 3600).toFixed(2)),
+        sessions: x.sessions,
+      }));
+
+    const nowMs = Date.now();
+    let dueCards = 0, masteredCards = 0;
+    for (const c of cards) {
+      if (parseTsMs(c.next_review_at) <= nowMs) dueCards++;
+      if ((Number(c.repetitions) || 0) >= 3) masteredCards++;
+    }
+
+    return {
+      ok: true,
+      data: {
+        dailyGoalMin,
+        todayMin: Math.round(todayRec.min),
+        weekMin,
+        totalHours: Number((totalSec / 3600).toFixed(2)),
+        totalMinutes: Math.round(totalSec / 60),
+        totalSessions: sessions.length,
+        currentStreak,
+        bestStreak,
+        heatmap,
+        weeklyBars,
+        subjectBreakdown,
+        flashcardStats: { total: cards.length, due: dueCards, mastered: masteredCards },
+        recentSessions: sessions.slice(0, 15),
+        dbEngine: db.isPg ? 'Neon Postgres' : 'SQLite Local',
+      },
+    };
+  },
+
+  async updateDailyGoal(req, user, body) {
+    const mins = Math.max(15, Math.min(720, Math.round(Number(body.daily_goal_min) || 120)));
+    const ex = await db.get('SELECT user_id FROM user_prefs WHERE user_id=?', [user.id]);
+    if (ex) {
+      await db.run('UPDATE user_prefs SET daily_goal_min=?, updated_at=? WHERE user_id=?', [mins, new Date().toISOString(), user.id]);
+    } else {
+      await db.run('INSERT INTO user_prefs (user_id, daily_goal_min, updated_at) VALUES (?,?,?)', [user.id, mins, new Date().toISOString()]);
+    }
+    return { ok: true, data: { daily_goal_min: mins } };
+  },
+
+  // ---------------- PRO MAX VIP: Flashcards & SM-2 Spaced Repetition ----------------
+  async listFlashcards(req, user) {
+    const rows = await db.all(
+      `SELECT f.*, s.name AS subject_name, l.title AS lesson_title
+       FROM flashcards f
+       LEFT JOIN subjects s ON s.id = f.subject_id
+       LEFT JOIN lessons l ON l.id = f.lesson_id
+       WHERE f.user_id=?
+       ORDER BY f.id DESC`,
+      [user.id]
+    );
+    const nowMs = Date.now();
+    const cards = rows.map((r) => {
+      const nextMs = parseTsMs(r.next_review_at);
+      return {
+        ...r,
+        is_due: nextMs <= nowMs,
+        is_mastered: (Number(r.repetitions) || 0) >= 3,
+      };
+    });
+    const due = cards.filter((c) => c.is_due).length;
+    const mastered = cards.filter((c) => c.is_mastered).length;
+    return { ok: true, data: { cards, stats: { total: cards.length, due, mastered } } };
+  },
+
+  async addFlashcard(req, user, body) {
+    const front = String(body.front || '').trim();
+    const back = String(body.back || '').trim();
+    const hint = body.hint ? String(body.hint).trim().slice(0, 240) : null;
+    if (!front || !back) return { ok: false, status: 400, error: 'Cần nhập cả mặt trước (câu hỏi) và mặt sau (đáp án).' };
+    const subjectId = body.subject_id ? Number(body.subject_id) : null;
+    const lessonId = body.lesson_id ? Number(body.lesson_id) : null;
+    const nowIso = new Date().toISOString();
+    const r = await db.run(
+      'INSERT INTO flashcards (user_id, subject_id, lesson_id, front, back, hint, next_review_at) VALUES (?,?,?,?,?,?,?)',
+      [user.id, subjectId, lessonId, front.slice(0, 600), back.slice(0, 1200), hint, nowIso]
+    );
+    return { ok: true, data: { id: Number(r.lastInsertRowid) } };
+  },
+
+  async generateFlashcards(req, user, body) {
+    const lessonId = Number(body.lesson_id);
+    if (!lessonId) return { ok: false, status: 400, error: 'Chọn một bài học đã phân tích để tạo thẻ nhớ.' };
+    const lesson = await db.get('SELECT * FROM lessons WHERE id=? AND user_id=?', [lessonId, user.id]);
+    if (!lesson) return { ok: false, status: 404, error: 'Không tìm thấy bài học.' };
+    const anaRow = await db.get(
+      'SELECT data FROM analyses WHERE user_id=? AND lesson_id=? ORDER BY id DESC LIMIT 1',
+      [user.id, lessonId]
+    );
+    if (!anaRow) return { ok: false, status: 400, error: 'Bài học chưa có phân tích AI. Hãy phân tích trước.' };
+
+    let parsed = {};
+    try { parsed = JSON.parse(anaRow.data); } catch { parsed = {}; }
+
+    const existing = await db.all('SELECT front FROM flashcards WHERE user_id=? AND lesson_id=?', [user.id, lessonId]);
+    const existingSet = new Set(existing.map((e) => String(e.front || '').trim().toLowerCase()));
+
+    const candidates = [];
+    // 1. From chapter quizzes (highest quality Q&A)
+    for (const ch of (parsed.chapters || [])) {
+      const chTitle = String(ch.title || lesson.title);
+      for (const q of (ch.quiz || [])) {
+        if (!q.q || !Array.isArray(q.options) || !q.options[q.answer]) continue;
+        candidates.push({
+          front: String(q.q).trim(),
+          back: String(q.options[q.answer]).trim(),
+          hint: chTitle,
+        });
+      }
+      // 2. From chapter core knowledge
+      const kList = Array.isArray(ch.knowledge) ? ch.knowledge : [];
+      if (kList.length) {
+        candidates.push({
+          front: `Những kiến thức trọng tâm của "${chTitle}" là gì?`,
+          back: kList.slice(0, 4).map((k, idx) => `${idx + 1}. ${k}`).join('\n'),
+          hint: lesson.title,
+        });
+      }
+    }
+    // 3. From top-level core knowledge if few cards
+    if (candidates.length < 4 && Array.isArray(parsed.knowledge)) {
+      parsed.knowledge.slice(0, 6).forEach((k, idx) => {
+        const text = String(k || '').trim();
+        const splitIdx = text.indexOf(':');
+        if (splitIdx > 4 && splitIdx < 90) {
+          candidates.push({
+            front: text.slice(0, splitIdx).trim() + ' là gì?',
+            back: text.slice(splitIdx + 1).trim(),
+            hint: lesson.title,
+          });
+        } else if (text.length > 15) {
+          candidates.push({
+            front: `Ý cốt lõi #${idx + 1} trong "${lesson.title}"`,
+            back: text,
+            hint: lesson.title,
+          });
+        }
+      });
+    }
+
+    let created = 0;
+    const nowIso = new Date().toISOString();
+    for (const c of candidates.slice(0, 24)) {
+      const key = c.front.toLowerCase();
+      if (existingSet.has(key)) continue;
+      existingSet.add(key);
+      await db.run(
+        'INSERT INTO flashcards (user_id, subject_id, lesson_id, front, back, hint, next_review_at) VALUES (?,?,?,?,?,?,?)',
+        [user.id, lesson.subject_id, lessonId, c.front.slice(0, 600), c.back.slice(0, 1200), c.hint ? c.hint.slice(0, 200) : null, nowIso]
+      );
+      created++;
+    }
+    return { ok: true, data: { created, totalCandidates: candidates.length } };
+  },
+
+  async reviewFlashcard(req, user, id, body) {
+    const card = await db.get('SELECT * FROM flashcards WHERE id=? AND user_id=?', [id, user.id]);
+    if (!card) return { ok: false, status: 404, error: 'Không tìm thấy thẻ nhớ.' };
+    // Map UI 1..4 (Again, Hard, Good, Easy) -> SM-2 quality 1..5
+    const qUi = Math.max(1, Math.min(4, Number(body.quality) || 3));
+    const qMap = { 1: 1, 2: 3, 3: 4, 4: 5 };
+    const q = qMap[qUi];
+
+    let ef = Number(card.ease_factor) || 2.5;
+    let reps = Number(card.repetitions) || 0;
+    let interval = Number(card.interval_days) || 0;
+
+    if (q < 3) {
+      reps = 0;
+      interval = 1;
+    } else {
+      if (reps === 0) interval = 1;
+      else if (reps === 1) interval = 6;
+      else interval = Math.max(1, Math.round(interval * ef));
+      if (qUi === 2) interval = Math.max(1, Math.round(interval * 0.75));
+      if (qUi === 4) interval = Math.max(2, Math.round(interval * 1.35));
+      reps += 1;
+    }
+    ef = Math.max(1.3, Number((ef + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))).toFixed(2)));
+    const nextIso = new Date(Date.now() + (qUi === 1 ? 10 * 60 * 1000 : interval * 86400000)).toISOString();
+
+    await db.run(
+      'UPDATE flashcards SET ease_factor=?, interval_days=?, repetitions=?, next_review_at=? WHERE id=? AND user_id=?',
+      [ef, interval, reps, nextIso, id, user.id]
+    );
+    const xpEarned = qUi === 1 ? 2 : 5;
+    await db.run('INSERT INTO points (user_id, lesson_id, amount, reason) VALUES (?,?,?,?)', [user.id, card.lesson_id || null, xpEarned, 'flashcard']);
+    return {
+      ok: true,
+      data: {
+        id,
+        ease_factor: ef,
+        interval_days: interval,
+        repetitions: reps,
+        next_review_at: nextIso,
+        xpEarned,
+        totalPoints: await totalPoints(user.id),
+      },
+    };
+  },
+
+  async deleteFlashcard(req, user, id) {
+    await db.run('DELETE FROM flashcards WHERE id=? AND user_id=?', [id, user.id]);
+    return { ok: true, data: { deleted: true } };
+  },
+
+  // ---------------- PRO MAX VIP: AI Tutor Socratic Chat ----------------
+  async listTutorMessages(req, user) {
+    const messages = await db.all(
+      'SELECT id, subject_id, lesson_id, role, content, engine, created_at FROM tutor_messages WHERE user_id=? ORDER BY id DESC LIMIT 40',
+      [user.id]
+    );
+    return { ok: true, data: { messages: messages.reverse() } };
+  },
+
+  async askTutor(req, user, body) {
+    const message = String(body.message || '').trim();
+    if (!message) return { ok: false, status: 400, error: 'Hãy nhập câu hỏi cho Gia sư AI.' };
+    const subjectId = body.subject_id ? Number(body.subject_id) : null;
+    const lessonId = body.lesson_id ? Number(body.lesson_id) : null;
+
+    let contextParts = [];
+    let lessonTitle = '';
+    let lessonContent = '';
+    if (subjectId) {
+      const sub = await db.get('SELECT name, format, aim_score, exam_date FROM subjects WHERE id=? AND user_id=?', [subjectId, user.id]);
+      if (sub) {
+        contextParts.push(`Môn học: ${sub.name} (Hình thức: ${sub.format}, Mục tiêu: ${sub.aim_score || 'chưa đặt'}/10, Ngày thi: ${sub.exam_date || 'chưa đặt'})`);
+      }
+    }
+    if (lessonId) {
+      const lesson = await db.get('SELECT title, content FROM lessons WHERE id=? AND user_id=?', [lessonId, user.id]);
+      if (lesson) {
+        lessonTitle = lesson.title;
+        lessonContent = String(lesson.content || '').slice(0, 6000);
+        contextParts.push(`Bài học đang ôn: ${lesson.title}\nTrích đoạn tài liệu:\n${lessonContent}`);
+      }
+      const ana = await db.get('SELECT data FROM analyses WHERE user_id=? AND lesson_id=? ORDER BY id DESC LIMIT 1', [user.id, lessonId]);
+      if (ana) {
+        try {
+          const parsed = JSON.parse(ana.data);
+          if (Array.isArray(parsed.knowledge) && parsed.knowledge.length) {
+            contextParts.push('Kiến thức cốt lõi đã rút gọn:\n- ' + parsed.knowledge.slice(0, 8).join('\n- '));
+          }
+        } catch {}
+      }
+    }
+
+    const recentHistory = await db.all(
+      'SELECT role, content FROM tutor_messages WHERE user_id=? ORDER BY id DESC LIMIT 8',
+      [user.id]
+    );
+    const history = recentHistory.reverse();
+
+    const uRes = await db.run(
+      'INSERT INTO tutor_messages (user_id, subject_id, lesson_id, role, content) VALUES (?,?,?,?,?)',
+      [user.id, subjectId, lessonId, 'user', message.slice(0, 2000)]
+    );
+
+    const { reply, engine } = await callTutorAI(message, contextParts.join('\n\n'), history, { lessonTitle, lessonContent });
+
+    const aRes = await db.run(
+      'INSERT INTO tutor_messages (user_id, subject_id, lesson_id, role, content, engine) VALUES (?,?,?,?,?,?)',
+      [user.id, subjectId, lessonId, 'assistant', reply, engine]
+    );
+    await db.run('INSERT INTO points (user_id, lesson_id, amount, reason) VALUES (?,?,?,?)', [user.id, lessonId, 3, 'tutor']);
+
+    return {
+      ok: true,
+      data: {
+        userMsgId: Number(uRes.lastInsertRowid),
+        aiMsgId: Number(aRes.lastInsertRowid),
+        reply,
+        engine,
+        totalPoints: await totalPoints(user.id),
+      },
+    };
+  },
+
+  async clearTutorMessages(req, user) {
+    await db.run('DELETE FROM tutor_messages WHERE user_id=?', [user.id]);
+    return { ok: true, data: { cleared: true } };
+  },
 };
+
+// ---------------- Helpers cho Analytics & AI Tutor ----------------
+function parseTsMs(val) {
+  if (!val) return 0;
+  if (val instanceof Date) return val.getTime();
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s) && !s.includes('T')) {
+    return Date.parse(s.replace(' ', 'T') + 'Z') || 0;
+  }
+  return Date.parse(s) || 0;
+}
+
+function vnDateKey(val) {
+  const ms = parseTsMs(val);
+  if (!ms) return '';
+  return new Date(ms + 7 * 3600000).toISOString().slice(0, 10);
+}
+
+async function callTutorAI(userMessage, contextText, history, fallbackMeta) {
+  const systemPrompt =
+    'Bạn là Gia sư AI thông minh của StudyAgent (phong cách ngắn gọn, sắc nét, giải thích trực quan bằng tiếng Việt, dùng gạch đầu dòng rõ ràng). ' +
+    'Hãy hướng dẫn học sinh hiểu bản chất vấn đề, đưa ví dụ cụ thể và gợi ý 1 câu hỏi kiểm tra nhanh ở cuối khi phù hợp.' +
+    (contextText ? '\n\n--- NGỮ CẢNH BÀI HỌC ---\n' + contextText : '');
+
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    ...history.map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.content || '').slice(0, 1200) })),
+    { role: 'user', content: userMessage },
+  ];
+
+  // Try providers in same priority order: DeepSeek -> Groq -> OpenAI -> OpenRouter -> Claude -> Gemini -> Local
+  const tryOpenAICompat = async (url, key, model, extraHeaders = {}) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...extraHeaders },
+      body: JSON.stringify({ model, messages, temperature: 0.45, max_tokens: 1100 }),
+      signal: AbortSignal.timeout(25000),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    return data.choices?.[0]?.message?.content?.trim() || '';
+  };
+
+  if (deepseekKey()) {
+    try {
+      const m = envKey('DEEPSEEK_MODEL') || 'deepseek-chat';
+      const reply = await tryOpenAICompat('https://api.deepseek.com/chat/completions', deepseekKey(), m);
+      if (reply) return { reply, engine: 'deepseek:' + m };
+    } catch {}
+  }
+  if (envKey('GROQ_API_KEY')) {
+    try {
+      const m = envKey('GROQ_MODEL') || 'llama-3.3-70b-versatile';
+      const reply = await tryOpenAICompat('https://api.groq.com/openai/v1/chat/completions', envKey('GROQ_API_KEY'), m);
+      if (reply) return { reply, engine: 'groq:' + m };
+    } catch {}
+  }
+  if (envKey('OPENAI_API_KEY')) {
+    try {
+      const m = envKey('OPENAI_MODEL') || 'gpt-4o-mini';
+      const reply = await tryOpenAICompat('https://api.openai.com/v1/chat/completions', envKey('OPENAI_API_KEY'), m);
+      if (reply) return { reply, engine: 'openai:' + m };
+    } catch {}
+  }
+  if (envKey('OPENROUTER_API_KEY')) {
+    try {
+      const m = envKey('OPENROUTER_MODEL') || 'meta-llama/llama-3.3-70b-instruct:free';
+      const reply = await tryOpenAICompat('https://openrouter.ai/api/v1/chat/completions', envKey('OPENROUTER_API_KEY'), m, { 'X-Title': 'Study-Agent' });
+      if (reply) return { reply, engine: 'openrouter' };
+    } catch {}
+  }
+  if (envKey('ANTHROPIC_API_KEY')) {
+    try {
+      const m = envKey('ANTHROPIC_MODEL') || 'claude-3-5-haiku-latest';
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'x-api-key': envKey('ANTHROPIC_API_KEY'), 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: m, max_tokens: 1100, system: systemPrompt, messages: messages.slice(1) }),
+        signal: AbortSignal.timeout(25000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const reply = (data.content || []).map((c) => c.text || '').join('').trim();
+        if (reply) return { reply, engine: 'claude' };
+      }
+    } catch {}
+  }
+
+  // Smart contextual local fallback
+  const terms = userMessage.toLowerCase().split(/[\s,.;:!?()]+/).filter((w) => w.length >= 3);
+  const src = String(fallbackMeta?.lessonContent || '');
+  const sentences = src.split(/(?<=[.!?\n])\s+/).map((s) => s.trim()).filter((s) => s.length > 20);
+  const matched = sentences
+    .map((s) => ({ s, score: terms.reduce((acc, t) => acc + (s.toLowerCase().includes(t) ? 1 : 0), 0) }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map((x) => x.s);
+
+  if (matched.length) {
+    return {
+      engine: 'local',
+      reply:
+        `**Gợi ý nhanh từ bài "${fallbackMeta.lessonTitle}" (Chế độ cục bộ):**\n\n` +
+        matched.map((m, i) => `- **Ý ${i + 1}:** ${m}`).join('\n') +
+        '\n\n💡 *Mẹo:* Hãy thử tự diễn giải lại các ý trên bằng ngôn từ của riêng bạn, hoặc thêm `GROQ_API_KEY` / `DEEPSEEK_API_KEY` để Gia sư AI phân tích sâu hơn.',
+    };
+  }
+  return {
+    engine: 'local',
+    reply:
+      `Mình đã nhận câu hỏi: **"${userMessage}"**.\n\n` +
+      '- **Bước 1:** Xác định khái niệm cốt lõi và điều kiện áp dụng trong bài học.\n' +
+      '- **Bước 2:** Tách bài toán thành 2–3 ý nhỏ rồi kiểm tra lại với bộ **Thẻ nhớ (Flashcards)** hoặc **Màn chơi**.\n' +
+      '- **Bước 3:** Chọn cụ thể một **Bài học** ở thanh chọn phía trên để mình trích dẫn đúng nội dung tài liệu của bạn.\n\n' +
+      '*(Hiện đang chạy chế độ cục bộ — cấu hình `GROQ_API_KEY` hoặc `DEEPSEEK_API_KEY` để mở khóa hội thoại AI đầy đủ.)*',
+  };
+}
 
 // ---------------- HTTP (chay ca local Node.js lan Vercel Serverless) ----------------
 async function readJsonBody(req) {
@@ -1445,7 +2057,8 @@ async function handler(req, res) {
       'subjects': (req, user, body, id) => p.length === 1
         ? (req.method === 'POST' ? api.addSubject(req, user, body) : api.listSubjects(req, user))
         : (req.method === 'PUT' ? api.updateSubject(req, user, id, body) : api.deleteSubject(req, user, id)),
-      'lessons': (req, user, body, id) => p.length === 1 ? api.addLesson(req, user, body)
+      'lessons': (req, user, body, id) => p.length === 1
+        ? (req.method === 'POST' ? api.addLesson(req, user, body) : api.listLessons(req, user))
         : p[2] === 'analyze' ? api.analyze(req, user, id)
         : p[2] === 'analysis' ? api.lastAnalysis(req, user, id) : null,
       'quiz': (req, user, body) => api.answerQuiz(req, user, body),
@@ -1454,7 +2067,22 @@ async function handler(req, res) {
       'stages': (req, user, body) => p.length === 1 ? api.listStages(req, user)
         : p[1] === 'complete-unit' ? api.completeStageUnit(req, user, body)
         : p[1] === 'quiz-check' ? api.stageQuizCheck(req, user, body) : null,
-      'schedule': (req, user, body) => p.length === 1 ? api.listReminders(req, user) : api.addReminder(req, user, body),
+      'schedule': (req, user, body, id) => p.length === 1 ? api.listReminders(req, user)
+        : req.method === 'DELETE' ? api.deleteReminder(req, user, id)
+        : api.addReminder(req, user, body),
+      'study-sessions': (req, user, body, id) => p.length === 1
+        ? (req.method === 'POST' ? api.addStudySession(req, user, body) : api.listStudySessions(req, user))
+        : (req.method === 'DELETE' ? api.deleteStudySession(req, user, id) : null),
+      'analytics': (req, user, body) => p.length === 1 ? api.analytics(req, user)
+        : (p[1] === 'goal' && req.method === 'PUT' ? api.updateDailyGoal(req, user, body) : null),
+      'flashcards': (req, user, body, id) => p.length === 1
+        ? (req.method === 'POST' ? api.addFlashcard(req, user, body) : api.listFlashcards(req, user))
+        : p[1] === 'generate' ? api.generateFlashcards(req, user, body)
+        : p[2] === 'review' ? api.reviewFlashcard(req, user, id, body)
+        : (req.method === 'DELETE' ? api.deleteFlashcard(req, user, id) : null),
+      'tutor': (req, user, body) => req.method === 'POST' ? api.askTutor(req, user, body)
+        : req.method === 'DELETE' ? api.clearTutorMessages(req, user)
+        : api.listTutorMessages(req, user),
     };
     let fn = handlers[p[0]];
     if (!fn) { res.writeHead(404); return res.end(JSON.stringify({ ok: false, status: 404, error: 'API không tồn tại: ' + pathname })); }

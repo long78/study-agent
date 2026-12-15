@@ -40,21 +40,41 @@
     }
   }
 
-  let toastTimer = null;
-  function toast(text) {
-    const t = $('toast');
-    if (!t) return;
-    t.textContent = text;
-    if (window.gsap) {
-      gsap.killTweensOf(t);
-      gsap.to(t, { autoAlpha: 1, y: 0, duration: 0.35, ease: 'power3.out' });
-      gsap.to(t, { autoAlpha: 0, y: 20, duration: 0.3, delay: 2.5, ease: 'power2.in' });
-    } else {
-      t.style.opacity = '1';
-      t.style.transform = 'translateX(-50%) translateY(0)';
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => { t.style.opacity = '0'; }, 2600);
+  /* ---------------- Sonner-Style Stacked Toast System (Emil Kowalski Craft) ---------------- */
+  function toast(text, opts = {}) {
+    const stack = $('sonnerStack');
+    if (!stack) return;
+    const str = String(text || '');
+    const tone = opts.tone || (
+      /\+\d+\s*XP|thành công|hoàn tất|đã lưu|đã tạo|chúc mừng|đã xóa|đã sao chép/i.test(str)
+        ? (/\+\d+\s*XP/i.test(str) ? 'xp' : 'ok')
+        : (/lỗi|không thể|chưa |thiếu /i.test(str) ? 'err' : 'info')
+    );
+    const icons = { ok: '✓', xp: '★', err: '!', info: '✦' };
+
+    const item = document.createElement('div');
+    item.className = 'sonner-toast';
+    item.dataset.tone = tone;
+    item.innerHTML = `
+      <span class="sonner-icon" aria-hidden="true">${icons[tone] || '✦'}</span>
+      <div class="sonner-body">
+        <span>${esc(str)}</span>
+        ${opts.sub ? `<span class="sonner-sub">${esc(opts.sub)}</span>` : ''}
+      </div>`;
+
+    const dismiss = () => {
+      if (item.classList.contains('leaving')) return;
+      item.classList.add('leaving');
+      setTimeout(() => item.remove(), 220);
+    };
+    item.onclick = dismiss;
+    stack.appendChild(item);
+
+    // Keep max 4 visible toasts (Sonner discipline)
+    while (stack.children.length > 4) {
+      stack.firstElementChild?.remove();
     }
+    setTimeout(dismiss, opts.duration || 3200);
   }
 
   function animateNumber(el, target) {
@@ -174,8 +194,28 @@
     refreshAll();
   }
 
-  /* ---------------- Navigation & 3D Tab Transitions ---------------- */
+  /* ---------------- Navigation & Kowalski Shared-Layout Sliding Indicator ---------------- */
   let currentTab = 'dash';
+  let cachedSubjects = [];
+  let cachedLessons = [];
+  let cachedAnalytics = null;
+  let lastAnalysisState = null;
+
+  function updateNavIndicator() {
+    const rail = $('navRail');
+    const ind = $('navIndicator');
+    if (!rail || !ind) return;
+    const activeBtn = rail.querySelector('.nav-item.on');
+    if (!activeBtn || activeBtn.offsetWidth === 0) {
+      ind.style.opacity = '0';
+      return;
+    }
+    ind.style.opacity = '1';
+    ind.style.width = activeBtn.offsetWidth + 'px';
+    ind.style.transform = `translateX(${activeBtn.offsetLeft - 4}px)`;
+  }
+
+  window.addEventListener('resize', () => requestAnimationFrame(updateNavIndicator));
 
   function showTab(tab, skipAnim = false) {
     currentTab = tab;
@@ -188,17 +228,20 @@
     if (!active) return;
     active.classList.remove('hide');
 
+    requestAnimationFrame(updateNavIndicator);
     window.Scene3D?.setMode(tab);
 
+    // Emil Kowalski frequency-based motion: fast, crisp, zero tilt sickness
     if (!skipAnim && window.gsap && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const items = active.querySelectorAll('.page-hero, .kpi-card, .card-3d:not(.hide), .exam-spotlight:not(.hide)');
+      const items = active.querySelectorAll('.page-hero, .kpi-card, .quick-actions-bar, .card-3d:not(.hide), .exam-spotlight:not(.hide)');
       gsap.fromTo(
         items,
-        { autoAlpha: 0, y: 20, rotateX: -6, transformPerspective: 1000 },
-        { autoAlpha: 1, y: 0, rotateX: 0, duration: 0.45, stagger: 0.045, ease: 'power3.out', clearProps: 'transform' }
+        { autoAlpha: 0, y: 10 },
+        { autoAlpha: 1, y: 0, duration: 0.24, stagger: 0.025, ease: 'power3.out', clearProps: 'transform' }
       );
     }
 
+    if (tab === 'cards') loadFlashcards();
     if (tab === 'sched') loadSchedule();
     if (tab === 'stages') loadStages();
     if (tab === 'prog') loadProgress();
@@ -231,28 +274,76 @@
 
   async function refreshAll() {
     try {
-      const [subs, prog] = await Promise.all([
+      const [subs, prog, an, lessons] = await Promise.all([
         api('subjects'),
         api('progress').catch(() => ({ total: 0, lessons: [] })),
+        api('analytics').catch(() => null),
+        api('lessons').catch(() => []),
       ]);
 
-      renderSubjects(subs);
-      updateDashboardKPIs(subs, prog);
+      cachedSubjects = subs || [];
+      cachedLessons = lessons || [];
+      cachedAnalytics = an;
 
-      $('agSub').innerHTML = subs.length
-        ? subs.map((s) => `<option value="${s.id}">${esc(s.name)} (${fmtFormat(s.format)})</option>`).join('')
-        : '<option value="">Chưa có môn — sẽ tự tạo từ tên bài</option>';
+      renderSubjects(cachedSubjects);
+      updateDashboardKPIs(cachedSubjects, prog, an);
+      syncDynamicSelects();
 
-      $('aimSub').innerHTML = subs.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
-
-      const noAim = subs.filter((s) => !s.aim_score);
+      const noAim = cachedSubjects.filter((s) => !s.aim_score);
       $('aimAsk').classList.toggle('hide', !noAim.length);
+      requestAnimationFrame(updateNavIndicator);
     } catch (err) {
       toast('Không tải được dữ liệu: ' + err.message);
     }
   }
 
-  function updateDashboardKPIs(subs, prog) {
+  function syncDynamicSelects() {
+    const subs = cachedSubjects;
+    const lessons = cachedLessons;
+
+    $('agSub').innerHTML = subs.length
+      ? subs.map((s) => `<option value="${s.id}">${esc(s.name)} (${fmtFormat(s.format)})</option>`).join('')
+      : '<option value="">Chưa có môn — sẽ tự tạo từ tên bài</option>';
+
+    $('aimSub').innerHTML = subs.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+
+    const subOptsWithBlank = '<option value="">Tự học chung</option>' +
+      subs.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+
+    if ($('tSubject')) {
+      const cur = $('tSubject').value;
+      $('tSubject').innerHTML = '<option value="">Tự học chung (tự lưu Neon)</option>' +
+        subs.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+      if (cur) $('tSubject').value = cur;
+    }
+    if ($('logSubSel')) $('logSubSel').innerHTML = subOptsWithBlank;
+    if ($('fcSubSel')) $('fcSubSel').innerHTML = subOptsWithBlank;
+
+    const analyzedLessons = lessons.filter((l) => l.has_analysis);
+    if ($('fcLessonSel')) {
+      $('fcLessonSel').innerHTML = analyzedLessons.length
+        ? analyzedLessons.map((l) => `<option value="${l.id}">${esc(l.title)} (${esc(l.sname)})</option>`).join('')
+        : '<option value="">Chưa có bài phân tích AI</option>';
+    }
+    if ($('tutorLessonSel')) {
+      const cur = $('tutorLessonSel').value;
+      $('tutorLessonSel').innerHTML = '<option value="">Ngữ cảnh chung (không gắn bài cụ thể)</option>' +
+        lessons.map((l) => `<option value="${l.id}" data-sub="${l.subject_id}">${esc(l.title)} — ${esc(l.sname)}</option>`).join('');
+      if (cur) $('tutorLessonSel').value = cur;
+    }
+  }
+
+  function fmtMinShort(mins) {
+    const m = Math.round(Number(mins) || 0);
+    if (m >= 60) {
+      const h = Math.floor(m / 60);
+      const r = m % 60;
+      return r ? `${h}h ${r}p` : `${h}h`;
+    }
+    return `${m}p`;
+  }
+
+  function updateDashboardKPIs(subs, prog, an) {
     const pts = prog?.total || 0;
     const lessons = prog?.lessons || [];
     const cleared = lessons.filter((l) => l.flags?.stage_complete).length;
@@ -260,9 +351,29 @@
     animateNumber($('hudPts'), pts);
     animateNumber($('kpiPts'), pts);
     animateNumber($('kpiSubs'), subs.length);
-    $('kpiRank').textContent = 'Hạng: ' + rankFromPoints(pts);
+    const streak = an?.currentStreak || 0;
+    if ($('hudStreak')) $('hudStreak').textContent = String(streak);
+    $('kpiRank').textContent = `Hạng: ${rankFromPoints(pts)} · Chuỗi ${streak} ngày`;
     $('kpiCleared').textContent = `${cleared}/${lessons.length}`;
     $('subCountBadge').textContent = `${subs.length} môn`;
+
+    if (an) {
+      const todayMin = an.todayMin || 0;
+      const goalMin = an.dailyGoalMin || 120;
+      const goalPct = Math.min(100, Math.round((todayMin / Math.max(1, goalMin)) * 100));
+      if ($('kpiStudyToday')) $('kpiStudyToday').textContent = fmtMinShort(todayMin);
+      if ($('kpiStudyGoalSub')) $('kpiStudyGoalSub').textContent = `${goalPct}% mục tiêu ${goalMin}p/ngày`;
+      if ($('kpiGoalBar')) $('kpiGoalBar').style.width = goalPct + '%';
+
+      const due = an.flashcardStats?.due || 0;
+      if ($('navCardsDue')) {
+        $('navCardsDue').textContent = String(due);
+        $('navCardsDue').classList.toggle('hide', due <= 0);
+      }
+      if ($('qaCardsLabel')) {
+        $('qaCardsLabel').textContent = due > 0 ? `Ôn ${due} thẻ nhớ đến hạn` : 'Ôn Thẻ nhớ (SM-2)';
+      }
+    }
 
     // Nearest upcoming exam
     const upcoming = subs
@@ -781,12 +892,36 @@
       badge.textContent = 'Engine: ' + engineName;
     }
 
+    lastAnalysisState = { data: d, lessonId, title: v('agTitle') || 'Bai-hoc-StudyAgent' };
+
     const goStageBtn = $('btnGoStageMap');
     if (goStageBtn) {
       goStageBtn.onclick = () => {
         activeStageLessonId = lessonId;
         showTab('stages');
       };
+    }
+
+    const genCardsBtn = $('btnGenCardsFromAna');
+    if (genCardsBtn) {
+      genCardsBtn.onclick = async () => {
+        setLoading(genCardsBtn, true, 'Đang tạo…');
+        try {
+          const r = await api('flashcards/generate', { body: { lesson_id: lessonId } });
+          toast(r.created > 0 ? `Đã tạo ${r.created} thẻ nhớ SM-2 mới!` : 'Tất cả thẻ của bài này đã tồn tại.');
+          refreshAll();
+          showTab('cards');
+        } catch (err) {
+          toast('Lỗi tạo thẻ: ' + err.message);
+        } finally {
+          setLoading(genCardsBtn, false);
+        }
+      };
+    }
+
+    const expBtn = $('btnExportMd');
+    if (expBtn) {
+      expBtn.onclick = () => exportAnalysisMarkdown(lastAnalysisState);
     }
 
     const chs = d.chapters || [];
@@ -956,6 +1091,7 @@
       );
       (d.reminders || []).forEach((r) =>
         items.push({
+          id: r.id,
           type: 'rem',
           when: r.rdate,
           title: r.title,
@@ -1018,11 +1154,26 @@
               <strong>${esc(x.title)}</strong>
               <span>${esc(x.sub)} · <span class="mono">${esc(x.when)}</span></span>
             </div>
-            <span class="badge ${hot ? 'badge-hot' : days >= 0 ? 'badge-neutral' : 'badge-neutral'} mono">
-              ${days > 0 ? `Còn ${days} ngày` : days === 0 ? 'Hôm nay' : 'Đã qua'}
-            </span>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+              <span class="badge ${hot ? 'badge-hot' : 'badge-neutral'} mono">
+                ${days > 0 ? `Còn ${days} ngày` : days === 0 ? 'Hôm nay' : 'Đã qua'}
+              </span>
+              ${x.type === 'rem' && x.id ? `<button type="button" class="btn btn-ghost btn-xs" data-delrem="${x.id}" title="Xóa nhắc nhở">✕</button>` : ''}
+            </div>
           </div>`;
       }).join('');
+
+      el.querySelectorAll('[data-delrem]').forEach((btn) => {
+        btn.onclick = async () => {
+          try {
+            await api('schedule/' + btn.dataset.delrem, { method: 'DELETE' });
+            toast('Đã xóa nhắc nhở.');
+            loadSchedule();
+          } catch (err) {
+            toast('Lỗi xóa nhắc nhở: ' + err.message);
+          }
+        };
+      });
     } catch (err) {
       toast('Không tải được lịch thi: ' + err.message);
     }
@@ -1934,12 +2085,18 @@
     };
   }
 
-  /* ---------------- Progress (Tiến độ) ---------------- */
+  /* ---------------- Progress & Neon Analytics Pro (Tiến độ) ---------------- */
   async function loadProgress() {
     try {
-      const d = await api('progress');
+      const [d, an] = await Promise.all([
+        api('progress'),
+        api('analytics').catch(() => null),
+      ]);
+      cachedAnalytics = an;
       animateNumber($('hudPts'), d.total);
       animateNumber($('totPts'), d.total);
+
+      if (an) renderAnalyticsDashboard(an);
 
       const n = d.lessons.length;
       const done = d.lessons.filter((l) => l.flags?.stage_complete).length;
@@ -1987,12 +2144,347 @@
     }
   }
 
-  /* ---------------- 3D Focus Pomodoro Dock ---------------- */
+  function renderAnalyticsDashboard(an) {
+    if ($('progDbBadge')) $('progDbBadge').textContent = 'DB: ' + (an.dbEngine || 'Synced');
+    if ($('anTodayMin')) $('anTodayMin').textContent = fmtMinShort(an.todayMin);
+    if ($('anGoalLabel')) {
+      const pct = Math.min(100, Math.round(((an.todayMin || 0) / Math.max(1, an.dailyGoalMin || 120)) * 100));
+      $('anGoalLabel').textContent = `${pct}% mục tiêu ${an.dailyGoalMin}p/ngày`;
+    }
+    if ($('anWeekHours')) $('anWeekHours').textContent = (Number(an.weekMin || 0) / 60).toFixed(1) + 'h';
+    if ($('anWeekMinSub')) $('anWeekMinSub').textContent = `${an.weekMin || 0} phút tập trung`;
+    if ($('anTotalHours')) $('anTotalHours').textContent = Number(an.totalHours || 0).toFixed(1) + 'h';
+    if ($('anTotalSessions')) $('anTotalSessions').textContent = `${an.totalSessions || 0} phiên đã lưu`;
+    if ($('anStreak')) $('anStreak').textContent = `${an.currentStreak || 0} ngày`;
+    if ($('anBestStreak')) $('anBestStreak').textContent = `Kỷ lục: ${an.bestStreak || 0} ngày`;
+    if ($('dailyGoalIn')) $('dailyGoalIn').value = String(an.dailyGoalMin || 120);
+    if ($('hudStreak')) $('hudStreak').textContent = String(an.currentStreak || 0);
+
+    // 12-week heatmap
+    const hmEl = $('studyHeatmap');
+    if (hmEl && Array.isArray(an.heatmap)) {
+      hmEl.innerHTML = an.heatmap.map((cell) => `
+        <span class="hm-cell hm-lv-${cell.level}"
+          data-date="${esc(cell.date)}"
+          data-min="${cell.minutes}"
+          data-xp="${cell.xp}"
+          data-sess="${cell.sessions}"
+          title="${esc(cell.date)}: ${cell.minutes} phút · ${cell.xp} XP"></span>
+      `).join('');
+      hmEl.querySelectorAll('.hm-cell').forEach((c) => {
+        c.onmouseenter = () => {
+          if ($('heatmapInfo')) {
+            $('heatmapInfo').textContent = `${c.dataset.date} · ${c.dataset.min} phút tập trung · ${c.dataset.sess} phiên · +${c.dataset.xp} XP`;
+          }
+        };
+      });
+    }
+
+    // 7-day focus bars
+    const wkEl = $('weeklyChart');
+    if (wkEl && Array.isArray(an.weeklyBars)) {
+      const maxMin = Math.max(30, ...an.weeklyBars.map((b) => b.minutes || 0));
+      wkEl.innerHTML = an.weeklyBars.map((b) => {
+        const hPct = b.minutes > 0 ? Math.max(8, Math.round((b.minutes / maxMin) * 100)) : 4;
+        return `
+          <div class="wk-col ${b.isToday ? 'today' : ''}" title="${esc(b.date)}: ${b.minutes} phút">
+            <span class="wk-val">${b.minutes ? fmtMinShort(b.minutes) : '—'}</span>
+            <div class="wk-bar-track"><div class="wk-bar-fill" style="height:${hPct}%"></div></div>
+            <span class="wk-day">${esc(b.label)}</span>
+          </div>`;
+      }).join('');
+    }
+
+    // Subject breakdown
+    const subEl = $('subjectHoursList');
+    if (subEl) {
+      const list = an.subjectBreakdown || [];
+      if (!list.length) {
+        subEl.innerHTML = '<div style="font-size:12.5px;color:var(--ink-muted)">Chưa có phân bổ giờ học theo môn — hãy bấm Bắt đầu Pomodoro hoặc Ghi giờ học thủ công.</div>';
+      } else {
+        const maxSub = Math.max(1, list[0].minutes);
+        subEl.innerHTML = list.slice(0, 6).map((item) => `
+          <div class="sub-hour-row">
+            <div class="sub-hour-head">
+              <strong>${esc(item.name)}</strong>
+              <span class="mono" style="color:var(--accent)">${fmtMinShort(item.minutes)} (${item.sessions} phiên)</span>
+            </div>
+            <div class="sub-hour-track"><i style="width:${Math.max(6, Math.round((item.minutes / maxSub) * 100))}%"></i></div>
+          </div>`).join('');
+      }
+    }
+
+    // Recent sessions ledger
+    const ledEl = $('sessionLedger');
+    const recent = an.recentSessions || [];
+    if ($('ledgerCountBadge')) $('ledgerCountBadge').textContent = `${an.totalSessions || 0} phiên`;
+    if (ledEl) {
+      if (!recent.length) {
+        ledEl.innerHTML = `
+          <div class="empty-state">
+            <strong>Chưa có phiên học nào được lưu</strong>
+            <span>Chạy đồng hồ Pomodoro hoặc dùng khung "Ghi nhận giờ học thủ công" ở trên để bắt đầu tích lũy giờ học lên Neon.</span>
+          </div>`;
+      } else {
+        const modeMap = { pomodoro: 'Pomodoro', deep_focus: 'Deep Focus', exam_sim: 'Luyện đề', manual: 'Thủ công' };
+        ledEl.innerHTML = recent.map((s) => {
+          const mins = Math.max(1, Math.round((Number(s.duration_sec) || 0) / 60));
+          const whenStr = String(s.ended_at || s.started_at || '').replace('T', ' ').slice(0, 16);
+          return `
+            <div class="ledger-row">
+              <div class="ledger-main">
+                <span class="badge badge-mcq mono">${fmtMinShort(mins)}</span>
+                <strong>${esc(s.subject_name || 'Tự học chung')}</strong>
+                <span class="badge badge-neutral">${modeMap[s.mode] || s.mode}</span>
+                ${s.note ? `<span class="ledger-note">· ${esc(s.note)}</span>` : ''}
+              </div>
+              <div class="ledger-right">
+                <span class="mono" style="font-size:11.5px;color:var(--ink-muted)">${esc(whenStr)}</span>
+                <button type="button" class="btn btn-ghost btn-xs" data-delsess="${s.id}" title="Xóa phiên học">✕</button>
+              </div>
+            </div>`;
+        }).join('');
+
+        ledEl.querySelectorAll('[data-delsess]').forEach((btn) => {
+          btn.onclick = async () => {
+            try {
+              await api('study-sessions/' + btn.dataset.delsess, { method: 'DELETE' });
+              toast('Đã xóa phiên học.');
+              loadProgress();
+              refreshAll();
+            } catch (err) {
+              toast('Lỗi xóa phiên học: ' + err.message);
+            }
+          };
+        });
+      }
+    }
+  }
+
+  $('btnSaveGoal')?.addEventListener('click', async () => {
+    const mins = Math.max(15, Math.min(720, Number($('dailyGoalIn')?.value) || 120));
+    try {
+      await api('analytics/goal', { method: 'PUT', body: { daily_goal_min: mins } });
+      toast(`Đã cập nhật mục tiêu ${mins} phút/ngày!`);
+      loadProgress();
+      refreshAll();
+    } catch (err) {
+      toast('Lỗi lưu mục tiêu: ' + err.message);
+    }
+  });
+
+  $('btnLogManualHours')?.addEventListener('click', async () => {
+    const mins = Number($('logMins')?.value) || 0;
+    if (mins < 1) return toast('Nhập tối thiểu 1 phút học.');
+    const btn = $('btnLogManualHours');
+    setLoading(btn, true, 'Đang lưu…');
+    try {
+      const r = await api('study-sessions', {
+        body: {
+          subject_id: $('logSubSel')?.value ? Number($('logSubSel').value) : null,
+          duration_sec: Math.round(mins * 60),
+          mode: $('logMode')?.value || 'manual',
+          note: v('logNote'),
+        },
+      });
+      if ($('logNote')) $('logNote').value = '';
+      window.Scene3D?.celebrate(18);
+      toast(`Đã lưu ${fmtMinShort(mins)} học vào cơ sở dữ liệu (+${r.xpEarned} XP)!`);
+      animateNumber($('hudPts'), r.totalPoints);
+      loadProgress();
+      refreshAll();
+    } catch (err) {
+      toast('Lỗi lưu giờ học: ' + err.message);
+    } finally {
+      setLoading(btn, false);
+    }
+  });
+
+  $('btnCopyNeonSql')?.addEventListener('click', async () => {
+    const sql =
+`-- Tra tổng số giờ học thực tế trên Neon (bảng study_sessions)
+SELECT
+  u.name,
+  u.email,
+  COUNT(ss.id) AS so_phien,
+  ROUND(SUM(ss.duration_sec) / 3600.0, 2) AS tong_gio_hoc
+FROM users u
+LEFT JOIN study_sessions ss ON ss.user_id = u.id
+GROUP BY u.name, u.email
+ORDER BY tong_gio_hoc DESC;`;
+    try {
+      await navigator.clipboard.writeText(sql);
+      toast('Đã sao chép câu SQL tra giờ học Neon!', { sub: 'Dán trực tiếp vào Neon Console → SQL Editor' });
+    } catch {
+      toast('Không thể tự copy — hãy mở Neon SQL Editor truy vấn bảng study_sessions.');
+    }
+  });
+
+  function exportAnalysisMarkdown(state) {
+    if (!state?.data) return toast('Chưa có bài phân tích để xuất.');
+    const d = state.data;
+    const lines = [`# ${state.title || 'StudyAgent Analysis'}`, ''];
+    if (Array.isArray(d.knowledge) && d.knowledge.length) {
+      lines.push('## Kiến thức cốt lõi', ...d.knowledge.map((k) => `- ${k}`), '');
+    }
+    (d.chapters || []).forEach((ch, idx) => {
+      lines.push(`## Chương ${idx + 1}: ${ch.title}`, '');
+      if (ch.knowledge?.length) {
+        lines.push('### Trọng tâm', ...ch.knowledge.map((k) => `- ${k}`), '');
+      }
+      if (ch.drills?.length) {
+        lines.push('### Bài tập', ...ch.drills.map((k, i) => `${i + 1}. ${k}`), '');
+      }
+      if (ch.quiz?.length) {
+        lines.push('### Trắc nghiệm nhanh');
+        ch.quiz.forEach((q, qi) => {
+          lines.push(`**Câu ${qi + 1}:** ${q.q}`);
+          (q.options || []).forEach((op, oi) => {
+            lines.push(`- ${oi === Number(q.answer) ? '**[Đúng]** ' : ''}${op}`);
+          });
+          lines.push('');
+        });
+      }
+    });
+    if (Array.isArray(d.tips) && d.tips.length) {
+      lines.push('## Mẹo ôn thi', ...d.tips.map((t) => `- ${t}`), '');
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (state.title || 'study-notes').replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 60) + '.md';
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('Đã xuất ghi chú Markdown (.md)!');
+  }
+
+  /* ---------------- Pro Focus Studio (Pomodoro + Web Audio Ambient + Neon Auto-Save) ---------------- */
   let tTotal = 25 * 60;
   let tSec = tTotal;
+  let tMode = 'pomodoro';
+  let tElapsedSec = 0;
+  let tStartedAt = null;
   let tOn = false;
   let tId = null;
   const ringCirc = 169.65; // 2 * pi * 27
+
+  // Pure Web Audio Ambient Soundscapes (zero external assets!)
+  const AmbientAudio = (() => {
+    let ctx = null;
+    let gainNode = null;
+    let activeNodes = [];
+    let current = 'off';
+
+    function stop() {
+      activeNodes.forEach((n) => {
+        try { n.stop?.(); } catch {}
+        try { n.disconnect?.(); } catch {}
+      });
+      activeNodes = [];
+      current = 'off';
+    }
+
+    function play(kind) {
+      stop();
+      if (kind === 'off') return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return toast('Trình duyệt không hỗ trợ Web Audio.');
+      if (!ctx) ctx = new AC();
+      if (ctx.state === 'suspended') ctx.resume();
+
+      gainNode = ctx.createGain();
+      gainNode.gain.setValueAtTime(0.001, ctx.currentTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.14, ctx.currentTime + 0.6);
+      gainNode.connect(ctx.destination);
+      activeNodes.push(gainNode);
+
+      if (kind === 'brown' || kind === 'rain') {
+        const bufferSize = ctx.sampleRate * 3;
+        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        let lastOut = 0;
+        for (let i = 0; i < bufferSize; i++) {
+          const white = Math.random() * 2 - 1;
+          if (kind === 'brown') {
+            data[i] = (lastOut + 0.02 * white) / 1.02;
+            lastOut = data[i];
+            data[i] *= 3.2;
+          } else {
+            data[i] = (lastOut * 0.65) + white * 0.35;
+            lastOut = data[i];
+          }
+        }
+        const noise = ctx.createBufferSource();
+        noise.buffer = buffer;
+        noise.loop = true;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = kind === 'brown' ? 'lowpass' : 'bandpass';
+        filter.frequency.value = kind === 'brown' ? 320 : 1200;
+        if (kind === 'rain') filter.Q.value = 0.7;
+
+        noise.connect(filter);
+        filter.connect(gainNode);
+        noise.start();
+        activeNodes.push(noise, filter);
+      } else if (kind === 'gamma') {
+        // Soft 40Hz Binaural Focus Hum (200Hz L / 240Hz R)
+        const merger = ctx.createChannelMerger(2);
+        const oscL = ctx.createOscillator();
+        const oscR = ctx.createOscillator();
+        oscL.type = 'sine';
+        oscR.type = 'sine';
+        oscL.frequency.value = 200;
+        oscR.frequency.value = 240;
+        gainNode.gain.setValueAtTime(0.045, ctx.currentTime);
+        oscL.connect(merger, 0, 0);
+        oscR.connect(merger, 0, 1);
+        merger.connect(gainNode);
+        oscL.start();
+        oscR.start();
+        activeNodes.push(oscL, oscR, merger);
+      }
+      current = kind;
+    }
+
+    return { play, stop, get current() { return current; } };
+  })();
+
+  document.querySelectorAll('#soundPills button').forEach((btn) => {
+    btn.onclick = () => {
+      document.querySelectorAll('#soundPills button').forEach((b) => b.classList.remove('on'));
+      btn.classList.add('on');
+      AmbientAudio.play(btn.dataset.sound);
+      if (btn.dataset.sound !== 'off') {
+        toast('Đã bật âm thanh tập trung: ' + btn.textContent);
+      }
+    };
+  });
+
+  async function persistFocusSession(sec, mode, autoMsg) {
+    if (sec < 30 || mode === 'break') return;
+    try {
+      const r = await api('study-sessions', {
+        body: {
+          subject_id: $('tSubject')?.value ? Number($('tSubject').value) : null,
+          duration_sec: sec,
+          mode,
+          note: autoMsg || 'Phiên tập trung Pomodoro',
+          started_at: tStartedAt || undefined,
+        },
+      });
+      animateNumber($('hudPts'), r.totalPoints);
+      toast(`Đã lưu ${fmtMinShort(Math.max(1, Math.round(sec / 60)))} vào Neon (+${r.xpEarned} XP)!`, {
+        tone: 'xp',
+        sub: 'Tự động cộng vào biểu đồ & chuỗi ngày học',
+      });
+      refreshAll();
+      if (currentTab === 'prog') loadProgress();
+    } catch (err) {
+      toast('Không lưu được phiên học: ' + err.message);
+    }
+  }
 
   function paintTimer() {
     const mm = String(Math.floor(tSec / 60)).padStart(2, '0');
@@ -2000,43 +2492,71 @@
     const str = `${mm}:${ss}`;
     $('tTime').textContent = str;
     $('tMiniTime').textContent = str;
-    $('tLabel').textContent = tOn ? (tTotal === 300 ? 'Đang nghỉ' : 'Đang tập trung') : 'Sẵn sàng';
+    $('tLabel').textContent = tOn ? (tMode === 'break' ? 'Đang nghỉ' : 'Đang tập trung') : 'Sẵn sàng';
 
     const ratio = tTotal > 0 ? tSec / tTotal : 0;
     $('tRing').style.strokeDashoffset = String(ringCirc * (1 - ratio));
     $('timer').classList.toggle('running', tOn);
     $('tPulse').style.animation = tOn ? 'pulseGlow 1.6s ease-in-out infinite' : 'none';
     $('tPulse').style.opacity = tOn ? '1' : '0.45';
+    $('tSaveNow')?.classList.toggle('hide', !(tElapsedSec >= 60 && tMode !== 'break'));
   }
 
   function tick() {
     if (tSec <= 0) {
       tOn = false;
       clearInterval(tId);
-      const wasWork = tTotal > 300;
+      const finishedSec = Math.max(tElapsedSec, tTotal);
+      const finishedMode = tMode;
+      const wasWork = finishedMode !== 'break';
+      tElapsedSec = 0;
+      tStartedAt = null;
+
+      if (wasWork) {
+        persistFocusSession(finishedSec, finishedMode, `Hoàn thành trọn phiên ${Math.round(finishedSec / 60)}p`);
+      }
+
+      tMode = wasWork ? 'break' : 'pomodoro';
       tTotal = wasWork ? 5 * 60 : 25 * 60;
       tSec = tTotal;
       $('tToggle').textContent = 'Bắt đầu';
-      window.Scene3D?.celebrate(20);
-      toast(wasWork ? 'Hết 25 phút tập trung — nghỉ 5 phút nhé!' : 'Hết giờ nghỉ — sẵn sàng quay lại học!');
+      window.Scene3D?.celebrate(24);
+      if (!wasWork) toast('Hết giờ nghỉ — sẵn sàng quay lại học!');
       paintTimer();
       return;
     }
     tSec--;
+    if (tMode !== 'break') tElapsedSec++;
     paintTimer();
   }
 
   $('tToggle').onclick = () => {
     tOn = !tOn;
+    if (tOn && !tStartedAt) tStartedAt = new Date().toISOString();
     $('tToggle').textContent = tOn ? 'Tạm dừng' : (tSec === tTotal ? 'Bắt đầu' : 'Tiếp tục');
     if (tOn) tId = setInterval(tick, 1000);
     else clearInterval(tId);
     paintTimer();
   };
 
+  $('tSaveNow')?.addEventListener('click', async () => {
+    if (tElapsedSec < 60) return;
+    const saved = tElapsedSec;
+    tOn = false;
+    clearInterval(tId);
+    tElapsedSec = 0;
+    tSec = tTotal;
+    $('tToggle').textContent = 'Bắt đầu';
+    await persistFocusSession(saved, tMode, 'Lưu phiên tập trung chủ động');
+    tStartedAt = null;
+    paintTimer();
+  });
+
   $('tReset').onclick = () => {
     tOn = false;
     clearInterval(tId);
+    tElapsedSec = 0;
+    tStartedAt = null;
     tSec = tTotal;
     $('tToggle').textContent = 'Bắt đầu';
     paintTimer();
@@ -2048,7 +2568,10 @@
       btn.classList.add('on');
       tOn = false;
       clearInterval(tId);
+      tElapsedSec = 0;
+      tStartedAt = null;
       tTotal = Number(btn.dataset.pomo);
+      tMode = btn.dataset.mode || (tTotal === 300 ? 'break' : 'pomodoro');
       tSec = tTotal;
       $('tToggle').textContent = 'Bắt đầu';
       paintTimer();
@@ -2067,6 +2590,518 @@
   };
 
   paintTimer();
+
+  /* ---------------- PRO MAX VIP: Flashcards SM-2 Studio ---------------- */
+  let fcAllCards = [];
+  let fcFilter = 'due';
+  let fcQueue = [];
+  let fcIndex = 0;
+  let fcFlipped = false;
+
+  async function loadFlashcards() {
+    try {
+      const d = await api('flashcards');
+      fcAllCards = d.cards || [];
+      const st = d.stats || { total: 0, due: 0, mastered: 0 };
+      animateNumber($('fcDueCount'), st.due);
+      animateNumber($('fcTotalCount'), st.total);
+      animateNumber($('fcMasteredCount'), st.mastered);
+      if ($('navCardsDue')) {
+        $('navCardsDue').textContent = String(st.due);
+        $('navCardsDue').classList.toggle('hide', st.due <= 0);
+      }
+      rebuildFcQueue();
+      renderFcDeckList();
+    } catch (err) {
+      toast('Không tải được thẻ nhớ: ' + err.message);
+    }
+  }
+
+  function rebuildFcQueue() {
+    fcQueue = fcFilter === 'due' ? fcAllCards.filter((c) => c.is_due) : [...fcAllCards];
+    fcIndex = 0;
+    fcFlipped = false;
+    renderFcStage();
+  }
+
+  function renderFcStage() {
+    const stage = $('fcStage');
+    if (!stage) return;
+    if (!fcQueue.length) {
+      stage.innerHTML = `
+        <div class="empty-state">
+          <strong>${fcFilter === 'due' ? 'Tuyệt vời! Bạn đã ôn sạch thẻ đến hạn hôm nay' : 'Chưa có thẻ nhớ nào'}</strong>
+          <span>${fcFilter === 'due' ? 'Chuyển sang tab "Tất cả" để ôn thêm hoặc bấm "Tạo thẻ từ bài AI" phía trên.' : 'Chọn một bài đã phân tích ở góc trên rồi bấm "Tạo thẻ từ bài AI", hoặc tự thêm thẻ ở cột bên cạnh.'}</span>
+        </div>`;
+      return;
+    }
+
+    const card = fcQueue[fcIndex % fcQueue.length];
+    stage.innerHTML = `
+      <div class="fc-meta-row">
+        <span>Thẻ <strong class="mono">${fcIndex + 1}/${fcQueue.length}</strong>${card.subject_name ? ` · ${esc(card.subject_name)}` : ''}</span>
+        <span class="badge ${card.is_mastered ? 'badge-ok' : 'badge-neutral'} mono">
+          ${card.repetitions ? `Chu kỳ ${card.repetitions} · ${card.interval_days} ngày` : 'Thẻ mới'}
+        </span>
+      </div>
+      <div class="fc-card-scene">
+        <div class="fc-card ${fcFlipped ? 'flipped' : ''}" id="fcActiveCard" role="button" tabindex="0" aria-label="Nhấn để lật thẻ">
+          <div class="fc-face fc-front">
+            <div class="fc-face-top">
+              <span>Câu hỏi</span>
+              ${card.hint ? `<span style="color:var(--sky)">${esc(card.hint)}</span>` : '<span>Mặt trước</span>'}
+            </div>
+            <div class="fc-face-body">${esc(card.front)}</div>
+            <div class="fc-face-foot">
+              <span>Bấm vào thẻ hoặc nhấn <kbd>Space</kbd> để lật</span>
+              <span>SM-2</span>
+            </div>
+          </div>
+          <div class="fc-face fc-back">
+            <div class="fc-face-top">
+              <span style="color:var(--accent)">Đáp án chuẩn</span>
+              <span>Đánh giá mức độ nhớ</span>
+            </div>
+            <div class="fc-face-body">${esc(card.back)}</div>
+            <div class="fc-face-foot">
+              <span>Chọn phím <kbd>1</kbd>–<kbd>4</kbd> bên dưới</span>
+              <span>+5 XP</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="fc-rate-grid ${fcFlipped ? 'ready' : ''}" id="fcRateGrid">
+        <button type="button" class="fc-rate-btn" data-q="1"><span>1 · Quên</span><small>Ôn sau 10p</small></button>
+        <button type="button" class="fc-rate-btn" data-q="2"><span>2 · Khó</span><small>Chu kỳ ngắn</small></button>
+        <button type="button" class="fc-rate-btn" data-q="3"><span>3 · Tốt</span><small>Đúng nhịp SM-2</small></button>
+        <button type="button" class="fc-rate-btn" data-q="4"><span>4 · Rất dễ</span><small>Nhảy xa hơn</small></button>
+      </div>`;
+
+    const cardEl = $('fcActiveCard');
+    cardEl.onclick = () => toggleFcFlip();
+    cardEl.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleFcFlip(); } };
+    stage.querySelectorAll('[data-q]').forEach((btn) => {
+      btn.onclick = () => rateActiveCard(card.id, Number(btn.dataset.q));
+    });
+  }
+
+  function toggleFcFlip() {
+    fcFlipped = !fcFlipped;
+    $('fcActiveCard')?.classList.toggle('flipped', fcFlipped);
+    $('fcRateGrid')?.classList.toggle('ready', fcFlipped);
+  }
+
+  async function rateActiveCard(cardId, quality) {
+    if (!fcFlipped) return;
+    try {
+      const r = await api(`flashcards/${cardId}/review`, { body: { quality } });
+      animateNumber($('hudPts'), r.totalPoints);
+      const nextMsg = quality === 1 ? 'Sẽ nhắc lại sau 10 phút' : `Lịch ôn tiếp: sau ${r.interval_days} ngày`;
+      toast(`Đã ghi nhận (+${r.xpEarned} XP)`, { tone: 'xp', sub: nextMsg, duration: 2000 });
+      fcQueue.splice(fcIndex, 1);
+      if (fcIndex >= fcQueue.length) fcIndex = 0;
+      fcFlipped = false;
+      if (!fcQueue.length) {
+        window.Scene3D?.celebrate(22);
+        await loadFlashcards();
+      } else {
+        renderFcStage();
+        loadFlashcardsQuietStats();
+      }
+    } catch (err) {
+      toast('Lỗi lưu đánh giá thẻ: ' + err.message);
+    }
+  }
+
+  async function loadFlashcardsQuietStats() {
+    try {
+      const d = await api('flashcards');
+      fcAllCards = d.cards || [];
+      const st = d.stats || { total: 0, due: 0, mastered: 0 };
+      animateNumber($('fcDueCount'), st.due);
+      animateNumber($('fcTotalCount'), st.total);
+      animateNumber($('fcMasteredCount'), st.mastered);
+      renderFcDeckList();
+    } catch {}
+  }
+
+  function renderFcDeckList() {
+    const el = $('fcDeckList');
+    if (!el) return;
+    const q = ($('fcSearch')?.value || '').trim().toLowerCase();
+    const list = q
+      ? fcAllCards.filter((c) => c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q) || (c.subject_name || '').toLowerCase().includes(q))
+      : fcAllCards;
+    if (!list.length) {
+      el.innerHTML = '<div style="font-size:13px;color:var(--ink-muted)">Không có thẻ nào khớp bộ lọc.</div>';
+      return;
+    }
+    el.innerHTML = list.slice(0, 40).map((c) => `
+      <div class="fc-deck-item">
+        <div style="min-width:0">
+          <strong>${esc(c.front)}</strong>
+          <p>${esc(c.back)}</p>
+          <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+            ${c.subject_name ? `<span class="badge badge-neutral">${esc(c.subject_name)}</span>` : ''}
+            <span class="badge ${c.is_due ? 'badge-hot' : 'badge-ok'} mono">${c.is_due ? 'Đến hạn' : `${c.interval_days}d`}</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-xs" data-delfc="${c.id}" title="Xóa thẻ">✕</button>
+      </div>`).join('');
+
+    el.querySelectorAll('[data-delfc]').forEach((btn) => {
+      btn.onclick = async () => {
+        try {
+          await api('flashcards/' + btn.dataset.delfc, { method: 'DELETE' });
+          toast('Đã xóa thẻ nhớ.');
+          loadFlashcards();
+        } catch (err) {
+          toast('Lỗi xóa thẻ: ' + err.message);
+        }
+      };
+    });
+  }
+
+  document.querySelectorAll('[data-fcfilter]').forEach((btn) => {
+    btn.onclick = () => {
+      document.querySelectorAll('[data-fcfilter]').forEach((b) => b.classList.remove('on'));
+      btn.classList.add('on');
+      fcFilter = btn.dataset.fcfilter;
+      rebuildFcQueue();
+    };
+  });
+
+  $('fcSearch')?.addEventListener('input', renderFcDeckList);
+
+  $('btnAddCard')?.addEventListener('click', async () => {
+    const front = v('fcFrontIn');
+    const back = v('fcBackIn');
+    if (!front || !back) return toast('Nhập cả mặt trước và mặt sau cho thẻ.');
+    const btn = $('btnAddCard');
+    setLoading(btn, true, 'Đang lưu…');
+    try {
+      await api('flashcards', {
+        body: {
+          subject_id: $('fcSubSel')?.value ? Number($('fcSubSel').value) : null,
+          front,
+          back,
+          hint: v('fcHintIn'),
+        },
+      });
+      $('fcFrontIn').value = '';
+      $('fcBackIn').value = '';
+      $('fcHintIn').value = '';
+      toast('Đã thêm thẻ nhớ mới!');
+      loadFlashcards();
+    } catch (err) {
+      toast('Lỗi thêm thẻ: ' + err.message);
+    } finally {
+      setLoading(btn, false);
+    }
+  });
+
+  $('btnAutoGenCards')?.addEventListener('click', async () => {
+    const lid = Number($('fcLessonSel')?.value);
+    if (!lid) return toast('Chưa có bài học nào đã phân tích AI.');
+    const btn = $('btnAutoGenCards');
+    setLoading(btn, true, 'Đang trích xuất…');
+    try {
+      const r = await api('flashcards/generate', { body: { lesson_id: lid } });
+      toast(r.created > 0 ? `Đã tự động tạo ${r.created} thẻ nhớ SM-2!` : 'Bài học này đã được tạo đủ thẻ rồi.');
+      loadFlashcards();
+      refreshAll();
+    } catch (err) {
+      toast('Lỗi tạo thẻ: ' + err.message);
+    } finally {
+      setLoading(btn, false);
+    }
+  });
+
+  /* ---------------- PRO MAX VIP: Vaul-Style AI Tutor Slide-Over Drawer ---------------- */
+  let tutorLoaded = false;
+
+  function renderSimpleMarkdown(raw) {
+    let html = esc(raw || '');
+    html = html.replace(/`([^`]+)`/g, '<code class="mono" style="background:rgba(255,255,255,0.08);padding:1px 5px;border-radius:5px;font-size:12.5px">$1</code>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    html = html.replace(/\n/g, '<br>');
+    return html;
+  }
+
+  function appendTutorBubble(role, content, engine) {
+    const box = $('tutorMessages');
+    if (!box) return;
+    const empty = box.querySelector('.empty-state');
+    if (empty) empty.remove();
+    const div = document.createElement('div');
+    div.className = 'tutor-msg ' + (role === 'user' ? 'user' : 'assistant');
+    div.innerHTML = `<div>${renderSimpleMarkdown(content)}</div>` +
+      (engine ? `<div class="tutor-msg-meta">${esc(engine)}</div>` : '');
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function openTutorDrawer() {
+    $('tutorDrawer')?.classList.remove('hide');
+    document.body.classList.add('drawer-open');
+    if (!tutorLoaded) {
+      tutorLoaded = true;
+      try {
+        const d = await api('tutor');
+        const box = $('tutorMessages');
+        box.innerHTML = '';
+        if (!d.messages?.length) {
+          box.innerHTML = `
+            <div class="empty-state" style="margin:auto 0">
+              <strong>Xin chào! Mình là Gia sư AI Socratic</strong>
+              <span>Chọn một bài học ở thanh trên hoặc hỏi trực tiếp bất kỳ khái niệm nào bạn đang ôn.</span>
+            </div>`;
+        } else {
+          d.messages.forEach((m) => appendTutorBubble(m.role, m.content, m.engine));
+        }
+      } catch {}
+    }
+    setTimeout(() => $('tutorInput')?.focus(), 140);
+  }
+
+  function closeTutorDrawer() {
+    $('tutorDrawer')?.classList.add('hide');
+    if ($('cmdkModal')?.classList.contains('hide')) {
+      document.body.classList.remove('drawer-open');
+    }
+  }
+
+  $('btnOpenTutor')?.addEventListener('click', openTutorDrawer);
+  $('btnTutorClose')?.addEventListener('click', closeTutorDrawer);
+  $('tutorDrawer')?.addEventListener('click', (e) => {
+    if (e.target === $('tutorDrawer')) closeTutorDrawer();
+  });
+
+  $('btnTutorClear')?.addEventListener('click', async () => {
+    try {
+      await api('tutor', { method: 'DELETE' });
+      tutorLoaded = false;
+      openTutorDrawer();
+      toast('Đã làm mới cuộc trò chuyện với Gia sư AI.');
+    } catch (err) {
+      toast('Lỗi: ' + err.message);
+    }
+  });
+
+  document.querySelectorAll('#tutorQuickPrompts button').forEach((btn) => {
+    btn.onclick = () => {
+      if ($('tutorInput')) $('tutorInput').value = btn.dataset.prompt;
+      $('tutorForm')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    };
+  });
+
+  $('tutorForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const message = v('tutorInput');
+    if (!message) return;
+    $('tutorInput').value = '';
+    appendTutorBubble('user', message);
+
+    const sel = $('tutorLessonSel');
+    const lessonId = sel?.value ? Number(sel.value) : null;
+    const subjectId = sel?.selectedOptions?.[0]?.dataset?.sub ? Number(sel.selectedOptions[0].dataset.sub) : null;
+
+    const btn = $('btnTutorSend');
+    setLoading(btn, true, '…');
+    try {
+      const r = await api('tutor', { body: { message, lesson_id: lessonId, subject_id: subjectId } });
+      appendTutorBubble('assistant', r.reply, r.engine);
+      if (r.totalPoints != null) animateNumber($('hudPts'), r.totalPoints);
+    } catch (err) {
+      appendTutorBubble('assistant', 'Xin lỗi, đã có lỗi xảy ra: ' + err.message);
+    } finally {
+      setLoading(btn, false);
+    }
+  });
+
+  /* ---------------- PRO MAX VIP: Command Palette (⌘K / Ctrl+K) + Zen Mode + Quick Actions ---------------- */
+  let cmdkActiveIdx = 0;
+  let cmdkFiltered = [];
+
+  function buildCmdkItems() {
+    const base = [
+      { group: 'Điều hướng', title: 'Môn học & Tổng quan', sub: 'Xem danh sách môn học, KPI & mục tiêu', run: () => showTab('dash') },
+      { group: 'Điều hướng', title: 'AI Agent Studio', sub: 'Phân tích PDF, Word hoặc ghi chú bằng AI', run: () => showTab('agent') },
+      { group: 'Điều hướng', title: 'Thẻ nhớ (Flashcards SM-2)', sub: 'Ôn lặp lại ngắt quãng & tạo thẻ từ AI', run: () => showTab('cards') },
+      { group: 'Điều hướng', title: 'Bản đồ màn chơi', sub: 'Chinh phục từng chương nhận +50 XP', run: () => showTab('stages') },
+      { group: 'Điều hướng', title: 'Lịch thi & Nhắc nhở', sub: 'Đếm ngược kỳ thi & deadline ôn tập', run: () => showTab('sched') },
+      { group: 'Điều hướng', title: 'Tiến độ & Giờ học Neon', sub: 'Heatmap 12 tuần, biểu đồ 7 ngày & nhật ký phiên học', run: () => showTab('prog') },
+      { group: 'Hành động nhanh', title: 'Bắt đầu Pomodoro 25 phút', sub: 'Mở Focus Studio và bấm giờ ngay', run: () => { $('timer')?.classList.remove('minimized'); if (!tOn) $('tToggle')?.click(); } },
+      { group: 'Hành động nhanh', title: 'Mở Gia sư AI 24/7', sub: 'Hỏi đáp trực tiếp theo nội dung bài học', run: () => openTutorDrawer() },
+      { group: 'Hành động nhanh', title: 'Bật / Tắt Zen Focus Mode', sub: 'Làm dịu giao diện để tập trung sâu (Ctrl+Shift+Z)', run: () => toggleZenMode() },
+      { group: 'Hành động nhanh', title: 'Bật âm thanh Brown Noise', sub: 'Âm thanh nền Web Audio giúp tăng độ tập trung', run: () => { AmbientAudio.play('brown'); toast('Đã bật Brown Noise!'); } },
+      { group: 'Hành động nhanh', title: 'Copy câu SQL tra giờ học trên Neon', sub: 'Dán thẳng vào Neon SQL Editor', run: () => $('btnCopyNeonSql')?.click() },
+    ];
+    cachedSubjects.forEach((s) => {
+      base.push({
+        group: 'Môn học của bạn',
+        title: s.name,
+        sub: `${fmtFormat(s.format)}${s.aim_score ? ` · Mục tiêu ${s.aim_score}/10` : ''}`,
+        run: () => {
+          showTab('agent');
+          if ($('agSub')) $('agSub').value = String(s.id);
+        },
+      });
+    });
+    cachedLessons.slice(0, 12).forEach((l) => {
+      base.push({
+        group: 'Bài học đã lưu',
+        title: l.title,
+        sub: `${l.sname} · Mở Gia sư AI theo bài này`,
+        run: () => {
+          if ($('tutorLessonSel')) $('tutorLessonSel').value = String(l.id);
+          openTutorDrawer();
+        },
+      });
+    });
+    return base;
+  }
+
+  function renderCmdkList(query) {
+    const q = (query || '').trim().toLowerCase();
+    const all = buildCmdkItems();
+    cmdkFiltered = q
+      ? all.filter((x) => (x.title + ' ' + x.sub + ' ' + x.group).toLowerCase().includes(q))
+      : all;
+    cmdkActiveIdx = 0;
+
+    const listEl = $('cmdkList');
+    if (!cmdkFiltered.length) {
+      listEl.innerHTML = '<div style="padding:22px;text-align:center;color:var(--ink-muted);font-size:13.5px">Không tìm thấy lệnh phù hợp.</div>';
+      return;
+    }
+
+    let html = '';
+    let lastGroup = '';
+    cmdkFiltered.forEach((item, idx) => {
+      if (item.group !== lastGroup) {
+        html += `<div class="cmdk-group-label">${esc(item.group)}</div>`;
+        lastGroup = item.group;
+      }
+      html += `
+        <button type="button" class="cmdk-item ${idx === 0 ? 'active' : ''}" data-cidx="${idx}">
+          <span><strong>${esc(item.title)}</strong></span>
+          <span class="cmdk-item-sub">${esc(item.sub)}</span>
+        </button>`;
+    });
+    listEl.innerHTML = html;
+    listEl.querySelectorAll('.cmdk-item').forEach((btn) => {
+      btn.onmouseenter = () => {
+        cmdkActiveIdx = Number(btn.dataset.cidx);
+        syncCmdkHighlight();
+      };
+      btn.onclick = () => executeCmdk(Number(btn.dataset.cidx));
+    });
+  }
+
+  function syncCmdkHighlight() {
+    const items = $('cmdkList')?.querySelectorAll('.cmdk-item') || [];
+    items.forEach((el, i) => {
+      const on = i === cmdkActiveIdx;
+      el.classList.toggle('active', on);
+      if (on) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function executeCmdk(idx) {
+    const item = cmdkFiltered[idx];
+    closeCmdk();
+    if (item) item.run();
+  }
+
+  function openCmdk() {
+    $('cmdkModal')?.classList.remove('hide');
+    document.body.classList.add('drawer-open');
+    if ($('cmdkInput')) $('cmdkInput').value = '';
+    renderCmdkList('');
+    setTimeout(() => $('cmdkInput')?.focus(), 20);
+  }
+
+  function closeCmdk() {
+    $('cmdkModal')?.classList.add('hide');
+    if ($('tutorDrawer')?.classList.contains('hide')) {
+      document.body.classList.remove('drawer-open');
+    }
+  }
+
+  function toggleZenMode() {
+    const on = document.body.classList.toggle('zen-mode');
+    toast(on ? 'Đã bật Zen Focus Mode — tối giản xao nhãng' : 'Đã tắt Zen Focus Mode');
+  }
+
+  $('btnCmdK')?.addEventListener('click', openCmdk);
+  $('btnZenMode')?.addEventListener('click', toggleZenMode);
+  $('cmdkModal')?.addEventListener('click', (e) => {
+    if (e.target === $('cmdkModal')) closeCmdk();
+  });
+  $('cmdkInput')?.addEventListener('input', (e) => renderCmdkList(e.target.value));
+  $('cmdkInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (cmdkFiltered.length) cmdkActiveIdx = (cmdkActiveIdx + 1) % cmdkFiltered.length;
+      syncCmdkHighlight();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (cmdkFiltered.length) cmdkActiveIdx = (cmdkActiveIdx - 1 + cmdkFiltered.length) % cmdkFiltered.length;
+      syncCmdkHighlight();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      executeCmdk(cmdkActiveIdx);
+    }
+  });
+
+  // Dashboard Quick Action Chips
+  $('qaStartPomo')?.addEventListener('click', () => {
+    $('timer')?.classList.remove('minimized');
+    if (!tOn) $('tToggle')?.click();
+  });
+  $('qaOpenCards')?.addEventListener('click', () => showTab('cards'));
+  $('qaOpenTutor')?.addEventListener('click', openTutorDrawer);
+  $('qaOpenAnalytics')?.addEventListener('click', () => showTab('prog'));
+
+  // Global Power-User Keyboard Shortcuts
+  document.addEventListener('keydown', (e) => {
+    if (!$('scrMain')?.classList.contains('on')) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if ($('cmdkModal')?.classList.contains('hide')) openCmdk();
+      else closeCmdk();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      toggleZenMode();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (!$('cmdkModal')?.classList.contains('hide')) return closeCmdk();
+      if (!$('tutorDrawer')?.classList.contains('hide')) return closeTutorDrawer();
+      return;
+    }
+
+    const tag = (e.target?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+    if (currentTab === 'cards' && fcQueue.length) {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        toggleFcFlip();
+      } else if (fcFlipped && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault();
+        const card = fcQueue[fcIndex % fcQueue.length];
+        if (card) rateActiveCard(card.id, Number(e.key));
+      }
+    } else if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      $('timer')?.classList.remove('minimized');
+      $('tToggle')?.click();
+    }
+  });
 
   /* ---------------- Intro & Boot ---------------- */
   if (window.gsap && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {

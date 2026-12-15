@@ -64,6 +64,46 @@ function initSqlite(d) {
       completed_at TEXT DEFAULT (datetime('now')),
       UNIQUE(user_id, lesson_id, chapter_index, item_index)
     );
+    CREATE TABLE IF NOT EXISTS study_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      subject_id INTEGER,
+      lesson_id INTEGER,
+      duration_sec INTEGER NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'pomodoro',
+      note TEXT,
+      started_at TEXT DEFAULT (datetime('now')),
+      ended_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS flashcards (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      subject_id INTEGER,
+      lesson_id INTEGER,
+      front TEXT NOT NULL,
+      back TEXT NOT NULL,
+      hint TEXT,
+      ease_factor REAL NOT NULL DEFAULT 2.5,
+      interval_days INTEGER NOT NULL DEFAULT 0,
+      repetitions INTEGER NOT NULL DEFAULT 0,
+      next_review_at TEXT DEFAULT (datetime('now')),
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS tutor_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      subject_id INTEGER,
+      lesson_id INTEGER,
+      role TEXT NOT NULL,
+      content TEXT NOT NULL,
+      engine TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS user_prefs (
+      user_id INTEGER PRIMARY KEY,
+      daily_goal_min INTEGER NOT NULL DEFAULT 120,
+      updated_at TEXT DEFAULT (datetime('now'))
+    );
   `);
 }
 
@@ -99,6 +139,46 @@ async function initPg(client) {
       score INTEGER DEFAULT 0,
       completed_at TIMESTAMP DEFAULT NOW(),
       UNIQUE(user_id, lesson_id, chapter_index, item_index)
+    );
+    CREATE TABLE IF NOT EXISTS study_sessions (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      subject_id INTEGER,
+      lesson_id INTEGER,
+      duration_sec INTEGER NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'pomodoro',
+      note TEXT,
+      started_at TIMESTAMP DEFAULT NOW(),
+      ended_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS flashcards (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      subject_id INTEGER,
+      lesson_id INTEGER,
+      front TEXT NOT NULL,
+      back TEXT NOT NULL,
+      hint TEXT,
+      ease_factor REAL NOT NULL DEFAULT 2.5,
+      interval_days INTEGER NOT NULL DEFAULT 0,
+      repetitions INTEGER NOT NULL DEFAULT 0,
+      next_review_at TIMESTAMP DEFAULT NOW(),
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS tutor_messages (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      subject_id INTEGER,
+      lesson_id INTEGER,
+      role TEXT NOT NULL,
+      content TEXT NOT NULL,
+      engine TEXT,
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS user_prefs (
+      user_id INTEGER PRIMARY KEY,
+      daily_goal_min INTEGER NOT NULL DEFAULT 120,
+      updated_at TIMESTAMP DEFAULT NOW()
     );
   `);
 }
@@ -175,7 +255,7 @@ module.exports = {
     let pgSql = toPgSql(sql);
     // Chi them RETURNING id neu bang co cot id (sessions thi khong co — PK la token)
     const tbl = (pgSql.match(/^\s*INSERT INTO (\w+)/i) || [])[1] || '';
-    if (['users', 'subjects', 'lessons', 'analyses', 'points', 'reminders', 'stage_progress'].includes(tbl.toLowerCase())
+    if (['users', 'subjects', 'lessons', 'analyses', 'points', 'reminders', 'stage_progress', 'study_sessions', 'flashcards', 'tutor_messages'].includes(tbl.toLowerCase())
         && !pgSql.toLowerCase().includes('returning'))
       pgSql += ' RETURNING id';
     const r = await pgQueryRetry(pgSql, params);

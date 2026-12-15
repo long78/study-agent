@@ -6,14 +6,14 @@
   const prefersReduced = () =>
     window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* ---------------- 1. 3D Pointer Tilt & Specular Sheen ---------------- */
+  /* ---------------- 1. Optical Pointer Specular Sheen (Kowalski Restraint: no cheesy 3D card tilt) ---------------- */
   function initTilt3D() {
     if (prefersReduced()) return;
     if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
 
     document.addEventListener('pointermove', (e) => {
       const card = e.target.closest('.card-3d');
-      if (!card || card.dataset.noTilt === 'true') return;
+      if (!card) return;
       const rect = card.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
 
@@ -22,21 +22,6 @@
 
       card.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
       card.style.setProperty('--my', (py * 100).toFixed(1) + '%');
-
-      // Gentle tilt only on compact interactive cards (not tall form/analysis panels)
-      if (card.dataset.tilt === 'true') {
-        const maxDeg = Number(card.dataset.tiltMax || 5.5);
-        const rx = (0.5 - py) * maxDeg * 2;
-        const ry = (px - 0.5) * maxDeg * 2;
-        card.style.transform = `perspective(950px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateZ(6px)`;
-      }
-    }, { passive: true });
-
-    document.addEventListener('pointerout', (e) => {
-      const card = e.target.closest('.card-3d');
-      if (!card || card.dataset.tilt !== 'true') return;
-      if (e.relatedTarget && card.contains(e.relatedTarget)) return;
-      card.style.transform = '';
     }, { passive: true });
   }
 
@@ -106,6 +91,7 @@
     auth:   { x: -2.45, y: 1.28, z: -0.45, scale: 0.78, accent: 0x14e2c6, sec: 0x38bdf8 },
     dash:   { x: 3.45,  y: 0.45, z: -3.4,  scale: 1.12, accent: 0x14e2c6, sec: 0x38bdf8 },
     agent:  { x: 3.2,   y: 0.2,  z: -3.0,  scale: 1.18, accent: 0x0ea5e9, sec: 0x14e2c6 },
+    cards:  { x: -3.1,  y: 0.15, z: -2.9,  scale: 1.14, accent: 0x38bdf8, sec: 0xfbbf24 },
     sched:  { x: -3.3,  y: 0.35, z: -3.3,  scale: 1.08, accent: 0xfbbf24, sec: 0xfb7185 },
     stages: { x: 2.8,   y: -0.05, z: -2.5, scale: 1.16, accent: 0xfbbf24, sec: 0x14e2c6 },
     prog:   { x: -3.2,  y: 0.35, z: -3.3,  scale: 1.12, accent: 0x22c55e, sec: 0x14e2c6 },

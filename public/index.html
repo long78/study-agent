@@ -38,7 +38,8 @@
       <span>Study<b>Agent</b></span>
     </a>
 
-    <nav class="nav-rail" aria-label="Điều hướng chính">
+    <nav class="nav-rail" id="navRail" aria-label="Điều hướng chính">
+      <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
       <button class="nav-item on" data-nav="dash">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
         <span>Môn học</span>
@@ -47,13 +48,18 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="M12 18v4"/><path d="m4.93 4.93 2.83 2.83"/><path d="m16.24 16.24 2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><path d="m4.93 19.07 2.83-2.83"/><path d="m16.24 7.76 2.83-2.83"/><circle cx="12" cy="12" r="3"/></svg>
         <span>AI Agent</span>
       </button>
-      <button class="nav-item" data-nav="sched">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>
-        <span>Lịch thi</span>
+      <button class="nav-item" data-nav="cards">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="16" height="14" rx="2.5"/><path d="M6 2h12a2.5 2.5 0 0 1 2.5 2.5V15"/></svg>
+        <span>Thẻ nhớ</span>
+        <span class="nav-pill-count hide" id="navCardsDue">0</span>
       </button>
       <button class="nav-item" data-nav="stages">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
         <span>Màn chơi</span>
+      </button>
+      <button class="nav-item" data-nav="sched">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>
+        <span>Lịch thi</span>
       </button>
       <button class="nav-item" data-nav="prog">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
@@ -62,9 +68,25 @@
     </nav>
 
     <div class="topbar-right">
+      <button type="button" class="cmdk-trigger" id="btnCmdK" title="Mở bảng lệnh nhanh (Ctrl+K)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span class="cmdk-label">Lệnh</span>
+        <kbd>⌘K</kbd>
+      </button>
+      <button type="button" class="tutor-trigger" id="btnOpenTutor" title="Mở Gia sư AI 24/7">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>Gia sư AI</span>
+      </button>
+      <button type="button" class="icon-btn" id="btnZenMode" title="Chế độ Tập trung sâu (Ctrl+Shift+Z)" aria-label="Bật hoặc tắt chế độ tập trung">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+      <div class="hud-pill streak-pill" title="Chuỗi ngày học liên tiếp">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c.7 3.2 4.5 5.2 4.5 9.6A4.5 4.5 0 0 1 12 16.2a4.5 4.5 0 0 1-4.5-4.6c0-1.6.6-3.1 1.6-4.2-.1 1.4.7 2.5 1.7 2.5-.2-2.6.6-5.2 1.2-7.9z"/><path d="M7.5 13.5c0 3.2 2.1 5.5 4.5 5.5s4.5-2.3 4.5-5.5" opacity=".45"/></svg>
+        <span class="pts-val mono" id="hudStreak">0</span>
+      </div>
       <div class="hud-pill" title="Tổng điểm tích lũy">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-        <span class="pts-val" id="hudPts">0</span>
+        <span class="pts-val mono" id="hudPts">0</span>
         <span>XP</span>
       </div>
       <div class="user-badge" id="userBadge">
@@ -84,11 +106,11 @@
   </button>
   <button data-nav="agent">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg>
-    <span>AI Agent</span>
+    <span>AI</span>
   </button>
-  <button data-nav="sched">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-    <span>Lịch thi</span>
+  <button data-nav="cards">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="16" height="14" rx="2.5"/><path d="M6 2h12a2.5 2.5 0 0 1 2.5 2.5V15"/></svg>
+    <span>Thẻ nhớ</span>
   </button>
   <button data-nav="stages">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
@@ -194,26 +216,48 @@
 
       <!-- KPI Bento Strip -->
       <div class="kpi-strip">
-        <div class="card-3d kpi-card" data-tilt="true" data-tilt-max="5">
-          <div class="kpi-label"><span>Môn đang ôn</span><span style="color:var(--accent)">●</span></div>
-          <div class="kpi-value" id="kpiSubs">0</div>
-          <div class="kpi-sub">Đã cấu hình hình thức thi</div>
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Giờ học hôm nay</span><span style="color:var(--accent)">●</span></div>
+          <div class="kpi-value mono" id="kpiStudyToday">0p</div>
+          <div class="kpi-sub" id="kpiStudyGoalSub">Mục tiêu 120 phút/ngày</div>
+          <div class="kpi-mini-bar"><i id="kpiGoalBar" style="width:0%"></i></div>
         </div>
-        <div class="card-3d kpi-card" data-tilt="true" data-tilt-max="5">
-          <div class="kpi-label"><span>Điểm XP tích lũy</span><span style="color:var(--amber)">★</span></div>
-          <div class="kpi-value" id="kpiPts" style="color:var(--amber)">0</div>
-          <div class="kpi-sub" id="kpiRank">Hạng: Khởi hành</div>
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Điểm XP &amp; Chuỗi</span><span style="color:var(--amber)">★</span></div>
+          <div class="kpi-value mono" id="kpiPts" style="color:var(--amber)">0</div>
+          <div class="kpi-sub" id="kpiRank">Hạng: Khởi hành · 0 ngày</div>
         </div>
-        <div class="card-3d kpi-card" data-tilt="true" data-tilt-max="5">
-          <div class="kpi-label"><span>Màn hoàn thành</span><span style="color:var(--emerald)">✓</span></div>
-          <div class="kpi-value" id="kpiCleared">0/0</div>
-          <div class="kpi-sub">Phân tích · Quiz · Thực hành</div>
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Màn &amp; Môn học</span><span style="color:var(--emerald)">✓</span></div>
+          <div class="kpi-value mono" id="kpiCleared">0/0</div>
+          <div class="kpi-sub"><span id="kpiSubs">0</span> môn đang theo dõi</div>
         </div>
-        <div class="card-3d kpi-card" data-tilt="true" data-tilt-max="5">
+        <div class="card-3d kpi-card">
           <div class="kpi-label"><span>Kỳ thi gần nhất</span><span style="color:var(--coral)">◷</span></div>
-          <div class="kpi-value" id="kpiNextExam">—</div>
+          <div class="kpi-value mono" id="kpiNextExam">—</div>
           <div class="kpi-sub" id="kpiNextExamName">Chưa đặt ngày thi</div>
         </div>
+      </div>
+
+      <!-- Quick Action Strip (Pro Max VIP shortcuts) -->
+      <div class="quick-actions-bar">
+        <button type="button" class="qa-chip" id="qaStartPomo">
+          <span class="qa-dot" style="background:var(--accent)"></span>
+          <span>Bắt đầu phiên 25p Focus</span>
+          <kbd>P</kbd>
+        </button>
+        <button type="button" class="qa-chip" id="qaOpenCards">
+          <span class="qa-dot" style="background:var(--sky)"></span>
+          <span id="qaCardsLabel">Ôn Thẻ nhớ (SM-2)</span>
+        </button>
+        <button type="button" class="qa-chip" id="qaOpenTutor">
+          <span class="qa-dot" style="background:var(--amber)"></span>
+          <span>Hỏi Gia sư AI</span>
+        </button>
+        <button type="button" class="qa-chip" id="qaOpenAnalytics">
+          <span class="qa-dot" style="background:var(--emerald)"></span>
+          <span>Heatmap &amp; Giờ học Neon</span>
+        </button>
       </div>
 
       <div class="bento-grid bento-main-side">
@@ -399,6 +443,12 @@
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <span class="badge badge-mcq" id="agEngineBadge">AI Ready</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnGenCardsFromAna">
+                  <span>+ Tạo Thẻ nhớ</span>
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnExportMd">
+                  <span>Xuất .md</span>
+                </button>
                 <button type="button" class="btn btn-amber btn-sm" id="btnGoStageMap">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                   <span>Chơi theo màn (Chương) →</span>
@@ -462,6 +512,103 @@
             <ul id="agTips" class="styled-list"></ul>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ===== 2B. THẺ NHỚ (FLASHCARDS & SM-2 SPACED REPETITION) ===== -->
+    <section id="s-cards" class="view-panel hide">
+      <div class="page-hero">
+        <div>
+          <h1>Thẻ nhớ lặp lại ngắt quãng (SM-2)</h1>
+          <p>Thuật toán ghi nhớ khoa học tự động lên lịch ôn đúng lúc bạn sắp quên. Nhấn <kbd>Space</kbd> để lật thẻ và phím <kbd>1</kbd>–<kbd>4</kbd> để đánh giá độ nhớ.</p>
+        </div>
+        <div class="fc-gen-bar">
+          <select id="fcLessonSel" aria-label="Chọn bài học để tạo thẻ tự động"></select>
+          <button type="button" class="btn btn-primary btn-sm" id="btnAutoGenCards">Tạo thẻ từ bài AI</button>
+        </div>
+      </div>
+
+      <div class="kpi-strip fc-kpi-strip">
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Cần ôn hôm nay</span><span style="color:var(--coral)">●</span></div>
+          <div class="kpi-value mono" id="fcDueCount" style="color:var(--accent)">0</div>
+          <div class="kpi-sub">Sẵn sàng lật thẻ (+5 XP/thẻ)</div>
+        </div>
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Tổng số thẻ</span><span style="color:var(--sky)">■</span></div>
+          <div class="kpi-value mono" id="fcTotalCount">0</div>
+          <div class="kpi-sub">Lưu đồng bộ trên cơ sở dữ liệu</div>
+        </div>
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Đã thuộc sâu</span><span style="color:var(--emerald)">✓</span></div>
+          <div class="kpi-value mono" id="fcMasteredCount" style="color:var(--emerald)">0</div>
+          <div class="kpi-sub">Đạt ≥ 3 chu kỳ ôn chuẩn</div>
+        </div>
+      </div>
+
+      <div class="bento-grid bento-main-side">
+        <!-- Active Review Deck -->
+        <div class="card-3d fc-arena">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="card-icon sky">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="16" height="14" rx="2.5"/><path d="M6 2h12a2.5 2.5 0 0 1 2.5 2.5V15"/></svg>
+              </span>
+              <span>Sân tập lật thẻ</span>
+            </div>
+            <div class="fc-filter-pills" id="fcFilterPills">
+              <button type="button" class="format-pill on" data-fcfilter="due">Đến hạn</button>
+              <button type="button" class="format-pill" data-fcfilter="all">Tất cả</button>
+            </div>
+          </div>
+
+          <div id="fcStage" class="fc-stage"></div>
+        </div>
+
+        <!-- Add Custom Flashcard -->
+        <div class="card-3d">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="card-icon">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </span>
+              <span>Thêm thẻ thủ công</span>
+            </div>
+          </div>
+          <div class="form-stack">
+            <div>
+              <label class="field-label" for="fcSubSel">Môn học</label>
+              <select id="fcSubSel"></select>
+            </div>
+            <div>
+              <label class="field-label" for="fcFrontIn">Mặt trước (Câu hỏi / Khái niệm)</label>
+              <textarea id="fcFrontIn" style="min-height:76px" placeholder="Ví dụ: Định lý Rolle phát biểu điều gì?"></textarea>
+            </div>
+            <div>
+              <label class="field-label" for="fcBackIn">Mặt sau (Đáp án / Giải thích)</label>
+              <textarea id="fcBackIn" style="min-height:92px" placeholder="Nếu f liên tục trên [a,b], khả vi trên (a,b) và f(a)=f(b) thì tồn tại c ∈ (a,b) sao cho f'(c)=0."></textarea>
+            </div>
+            <div>
+              <label class="field-label" for="fcHintIn">Gợi ý ngắn (không bắt buộc)</label>
+              <input id="fcHintIn" placeholder="Chương 3 · Vi phân">
+            </div>
+            <button type="button" class="btn btn-primary btn-full" id="btnAddCard">Lưu thẻ nhớ mới</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Deck Browser List -->
+      <div class="card-3d" style="margin-top:20px">
+        <div class="card-head">
+          <div class="card-title">
+            <span class="card-icon amber">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            </span>
+            <span>Thư viện thẻ của bạn</span>
+          </div>
+          <input id="fcSearch" class="fc-search-input" placeholder="Tìm nhanh trong bộ thẻ…">
+        </div>
+        <div id="fcDeckList" class="fc-deck-list"></div>
       </div>
     </section>
 
@@ -541,16 +688,141 @@
       <div id="stageList" class="stage-map-shell"></div>
     </section>
 
-    <!-- ===== 5. TIẾN ĐỘ ===== -->
+    <!-- ===== 5. TIẾN ĐỘ & THỐNG KÊ GIỜ HỌC NEON ===== -->
     <section id="s-prog" class="view-panel hide">
       <div class="page-hero">
         <div>
-          <h1>Bảng tổng kết tiến độ</h1>
-          <p>Theo dõi tổng điểm XP, tỷ lệ thanh chương và trạng thái chi tiết của từng bài học.</p>
+          <h1>Bảng điều khiển tiến độ &amp; Giờ học</h1>
+          <p>Toàn bộ giờ học Pomodoro, phiên học thủ công, chuỗi ngày (streak) và điểm XP được đồng bộ trực tiếp vào cơ sở dữ liệu.</p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span class="badge badge-ok mono" id="progDbBadge">DB Sync</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCopyNeonSql">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span>Copy SQL tra Neon</span>
+          </button>
         </div>
       </div>
 
-      <div class="card-3d progress-hero" data-tilt="true" data-tilt-max="3.5">
+      <!-- Study Hours Telemetry Strip -->
+      <div class="kpi-strip">
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Hôm nay</span><span style="color:var(--accent)">●</span></div>
+          <div class="kpi-value mono" id="anTodayMin">0p</div>
+          <div class="kpi-sub" id="anGoalLabel">Mục tiêu 120p/ngày</div>
+        </div>
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>7 ngày gần nhất</span><span style="color:var(--sky)">▲</span></div>
+          <div class="kpi-value mono" id="anWeekHours">0.0h</div>
+          <div class="kpi-sub" id="anWeekMinSub">0 phút tập trung</div>
+        </div>
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Tổng tích lũy (Neon)</span><span style="color:var(--emerald)">∑</span></div>
+          <div class="kpi-value mono" id="anTotalHours" style="color:var(--emerald)">0.0h</div>
+          <div class="kpi-sub" id="anTotalSessions">0 phiên học đã lưu</div>
+        </div>
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Chuỗi liên tiếp</span><span style="color:var(--amber)">🔥</span></div>
+          <div class="kpi-value mono" id="anStreak" style="color:var(--amber)">0 ngày</div>
+          <div class="kpi-sub" id="anBestStreak">Kỷ lục: 0 ngày</div>
+        </div>
+      </div>
+
+      <!-- 12-Week Activity Heatmap -->
+      <div class="card-3d" style="margin-bottom:20px">
+        <div class="card-head">
+          <div class="card-title">
+            <span class="card-icon">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+            </span>
+            <span>Bản đồ nhiệt chuyên cần (12 tuần)</span>
+          </div>
+          <div class="heatmap-legend">
+            <span>Ít</span>
+            <i class="hm-lv-0"></i><i class="hm-lv-1"></i><i class="hm-lv-2"></i><i class="hm-lv-3"></i><i class="hm-lv-4"></i>
+            <span>Nhiều</span>
+          </div>
+        </div>
+        <div class="heatmap-wrap">
+          <div id="studyHeatmap" class="heatmap-grid" aria-label="Bản đồ nhiệt 12 tuần"></div>
+        </div>
+        <div class="heatmap-foot">
+          <span id="heatmapInfo" class="mono">Di chuột qua từng ô để xem chi tiết số phút học &amp; điểm XP.</span>
+          <div class="goal-inline">
+            <label for="dailyGoalIn">Mục tiêu/ngày (phút):</label>
+            <input id="dailyGoalIn" type="number" min="15" max="720" step="15" value="120">
+            <button type="button" class="btn btn-ghost btn-xs" id="btnSaveGoal">Lưu</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Weekly Bar Chart + Manual Study Log -->
+      <div class="bento-grid bento-main-side" style="margin-bottom:20px">
+        <div class="card-3d">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="card-icon sky">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              </span>
+              <span>Biểu đồ 7 ngày &amp; Phân bổ theo môn</span>
+            </div>
+          </div>
+          <div id="weeklyChart" class="weekly-chart"></div>
+          <div id="subjectHoursList" class="subject-hours-list"></div>
+        </div>
+
+        <div class="card-3d">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="card-icon amber">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+              </span>
+              <span>Ghi nhận giờ học thủ công</span>
+            </div>
+          </div>
+          <div class="form-stack">
+            <div>
+              <label class="field-label" for="logSubSel">Môn học</label>
+              <select id="logSubSel"></select>
+            </div>
+            <div class="form-row">
+              <div>
+                <label class="field-label" for="logMins">Thời lượng (phút)</label>
+                <input id="logMins" type="number" min="1" max="720" value="45">
+              </div>
+              <div>
+                <label class="field-label" for="logMode">Chế độ</label>
+                <select id="logMode">
+                  <option value="manual">Tự học ngoài app</option>
+                  <option value="deep_focus">Deep Focus</option>
+                  <option value="exam_sim">Luyện đề thi</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="field-label" for="logNote">Nội dung đã học</label>
+              <input id="logNote" placeholder="Ví dụ: Làm trọn vẹn đề giữa kỳ 2025…">
+            </div>
+            <button type="button" class="btn btn-primary btn-full" id="btnLogManualHours">Lưu vào Neon (+XP)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent Study Sessions Ledger -->
+      <div class="card-3d" style="margin-bottom:20px">
+        <div class="card-head">
+          <div class="card-title">
+            <span class="card-icon emerald">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            </span>
+            <span>Nhật ký phiên học gần nhất</span>
+          </div>
+          <span class="badge badge-neutral mono" id="ledgerCountBadge">0 phiên</span>
+        </div>
+        <div id="sessionLedger"></div>
+      </div>
+
+      <div class="card-3d progress-hero">
         <div class="ring-box">
           <svg viewBox="0 0 120 120">
             <defs>
@@ -600,13 +872,13 @@
   </div>
 </main>
 
-<!-- ==================== FLOATING 3D POMODORO DOCK ==================== -->
-<aside class="focus-dock minimized hide" id="timer" aria-label="Đồng hồ tập trung Pomodoro">
+<!-- ==================== FLOATING PRO FOCUS STUDIO (POMODORO + AMBIENT AUDIO + NEON SYNC) ==================== -->
+<aside class="focus-dock minimized hide" id="timer" aria-label="Đồng hồ tập trung Pomodoro Pro">
   <div class="focus-head" id="tHead">
     <div class="focus-status">
       <span class="pulse-dot" id="tPulse" style="animation:none;opacity:0.45"></span>
       <span id="tLabel">Tập trung</span>
-      <span class="focus-mini-time" id="tMiniTime">25:00</span>
+      <span class="focus-mini-time mono" id="tMiniTime">25:00</span>
     </div>
     <button type="button" class="btn btn-ghost btn-xs" id="tMinBtn" aria-label="Thu gọn hoặc mở rộng đồng hồ" title="Thu gọn / Mở rộng">
       <svg class="focus-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
@@ -622,20 +894,96 @@
         </svg>
       </div>
       <div>
-        <div class="focus-time" id="tTime">25:00</div>
+        <div class="focus-time mono" id="tTime">25:00</div>
         <div class="focus-modes">
-          <button type="button" class="focus-mode-btn on" data-pomo="1500">25p Học</button>
-          <button type="button" class="focus-mode-btn" data-pomo="300">5p Nghỉ</button>
+          <button type="button" class="focus-mode-btn on" data-pomo="1500" data-mode="pomodoro">25p</button>
+          <button type="button" class="focus-mode-btn" data-pomo="3000" data-mode="deep_focus">50p</button>
+          <button type="button" class="focus-mode-btn" data-pomo="5400" data-mode="exam_sim">90p</button>
+          <button type="button" class="focus-mode-btn" data-pomo="300" data-mode="break">5p</button>
         </div>
+      </div>
+    </div>
+
+    <div class="focus-sub-pick">
+      <select id="tSubject" aria-label="Gắn môn học cho phiên tập trung">
+        <option value="">Tự học chung (tự lưu Neon)</option>
+      </select>
+    </div>
+
+    <div class="focus-audio-bar">
+      <span class="focus-audio-label">Âm thanh</span>
+      <div class="focus-sound-pills" id="soundPills">
+        <button type="button" class="on" data-sound="off">Tắt</button>
+        <button type="button" data-sound="brown">Brown</button>
+        <button type="button" data-sound="rain">Mưa</button>
+        <button type="button" data-sound="gamma">40Hz</button>
       </div>
     </div>
 
     <div class="focus-actions">
       <button type="button" class="btn btn-primary btn-sm" id="tToggle">Bắt đầu</button>
+      <button type="button" class="btn btn-ghost btn-sm hide" id="tSaveNow" title="Lưu thời gian đã học vào Neon">Lưu</button>
       <button type="button" class="btn btn-ghost btn-sm" id="tReset">Đặt lại</button>
     </div>
   </div>
 </aside>
+
+<!-- ==================== COMMAND PALETTE (⌘K / Ctrl+K — Kowalski Spotlight) ==================== -->
+<div class="cmdk-backdrop hide" id="cmdkModal" role="dialog" aria-modal="true" aria-label="Bảng lệnh nhanh">
+  <div class="cmdk-dialog">
+    <div class="cmdk-input-row">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="cmdkInput" type="text" placeholder="Tìm nhanh môn học, bài học hoặc gõ lệnh (Pomodoro, Gia sư, Thẻ nhớ…)" autocomplete="off">
+      <kbd>ESC</kbd>
+    </div>
+    <div id="cmdkList" class="cmdk-list" role="listbox"></div>
+    <div class="cmdk-foot">
+      <span><kbd>↑</kbd><kbd>↓</kbd> Di chuyển</span>
+      <span><kbd>Enter</kbd> Chọn</span>
+      <span><kbd>Ctrl+Shift+Z</kbd> Zen Mode</span>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== VAUL-STYLE SLIDE-OVER AI TUTOR DRAWER ==================== -->
+<div class="drawer-backdrop hide" id="tutorDrawer" role="dialog" aria-modal="true" aria-label="Gia sư AI 24/7">
+  <div class="drawer-panel">
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-eyebrow">
+          <span class="pulse-dot"></span>
+          <span>Gia sư AI Socratic</span>
+        </div>
+        <h2>Hỏi đáp trực tiếp theo bài học</h2>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button type="button" class="btn btn-ghost btn-xs" id="btnTutorClear" title="Xóa lịch sử hội thoại">Làm mới</button>
+        <button type="button" class="stage-modal-close" id="btnTutorClose" aria-label="Đóng Gia sư AI">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="drawer-context-bar">
+      <select id="tutorLessonSel" aria-label="Ngữ cảnh bài học">
+        <option value="">Ngữ cảnh chung (không gắn bài cụ thể)</option>
+      </select>
+    </div>
+
+    <div class="tutor-quick-prompts" id="tutorQuickPrompts">
+      <button type="button" data-prompt="Giải thích bản chất dễ hiểu nhất kèm 1 ví dụ thực tế">Giải thích dễ hiểu</button>
+      <button type="button" data-prompt="Cho mình 3 câu hỏi dễ ra thi kèm đáp án ngắn gọn">3 câu dễ ra thi</button>
+      <button type="button" data-prompt="Tóm tắt công thức và bẫy hay sai nhất của bài này">Bẫy hay sai</button>
+    </div>
+
+    <div class="drawer-messages" id="tutorMessages"></div>
+
+    <form class="drawer-composer" id="tutorForm">
+      <input id="tutorInput" placeholder="Hỏi bất cứ điều gì bạn chưa rõ…" autocomplete="off">
+      <button type="submit" class="btn btn-primary btn-sm" id="btnTutorSend">Gửi</button>
+    </form>
+  </div>
+</div>
 
 <!-- ==================== STAGE PLAY MODAL (CHƯƠNG -> CÁC BÀI) ==================== -->
 <div class="stage-modal-backdrop hide" id="stageModal" role="dialog" aria-modal="true" aria-labelledby="smChapterTitle">
@@ -665,8 +1013,9 @@
   </div>
 </div>
 
-<!-- Toast Notification -->
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<!-- ==================== SONNER-STYLE STACKED TOAST TRAY ==================== -->
+<div class="sonner-stack" id="sonnerStack" role="region" aria-label="Thông báo" aria-live="polite"></div>
+<div class="toast hide" id="toast" role="status" aria-live="polite"></div>
 
 </body>
 </html>
