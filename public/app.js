@@ -241,6 +241,16 @@
       );
     }
 
+    if (tab === 'focus') {
+      $('timer')?.classList.add('hide');
+      window.FocusRoom?.enter();
+      if (cachedSubjects.length) window.FocusRoom?.syncSubjects(cachedSubjects);
+      if (cachedAnalytics) window.FocusRoom?.syncStats(cachedAnalytics);
+    } else {
+      window.FocusRoom?.leave();
+      if ($('scrMain')?.classList.contains('on')) $('timer')?.classList.remove('hide');
+    }
+
     if (tab === 'cards') loadFlashcards();
     if (tab === 'sched') loadSchedule();
     if (tab === 'stages') loadStages();
@@ -288,6 +298,8 @@
       renderSubjects(cachedSubjects);
       updateDashboardKPIs(cachedSubjects, prog, an);
       syncDynamicSelects();
+      window.FocusRoom?.syncSubjects(cachedSubjects);
+      if (an) window.FocusRoom?.syncStats(an);
 
       const noAim = cachedSubjects.filter((s) => !s.aim_score);
       $('aimAsk').classList.toggle('hide', !noAim.length);
@@ -2145,6 +2157,7 @@
   }
 
   function renderAnalyticsDashboard(an) {
+    window.FocusRoom?.syncStats(an);
     if ($('progDbBadge')) $('progDbBadge').textContent = 'DB: ' + (an.dbEngine || 'Synced');
     if ($('anTodayMin')) $('anTodayMin').textContent = fmtMinShort(an.todayMin);
     if ($('anGoalLabel')) {
@@ -2931,8 +2944,10 @@ ORDER BY tong_gio_hoc DESC;`;
       { group: 'Điều hướng', title: 'Thẻ nhớ (Flashcards SM-2)', sub: 'Ôn lặp lại ngắt quãng & tạo thẻ từ AI', run: () => showTab('cards') },
       { group: 'Điều hướng', title: 'Bản đồ màn chơi', sub: 'Chinh phục từng chương nhận +50 XP', run: () => showTab('stages') },
       { group: 'Điều hướng', title: 'Lịch thi & Nhắc nhở', sub: 'Đếm ngược kỳ thi & deadline ôn tập', run: () => showTab('sched') },
+      { group: 'Điều hướng', title: 'Focus Room (Pixel Sanctuary & Lofi)', sub: '6 khung cảnh pixel, đĩa than vinyl, Lofi, mưa & YouTube', run: () => showTab('focus') },
       { group: 'Điều hướng', title: 'Tiến độ & Giờ học Neon', sub: 'Heatmap 12 tuần, biểu đồ 7 ngày & nhật ký phiên học', run: () => showTab('prog') },
-      { group: 'Hành động nhanh', title: 'Bắt đầu Pomodoro 25 phút', sub: 'Mở Focus Studio và bấm giờ ngay', run: () => { $('timer')?.classList.remove('minimized'); if (!tOn) $('tToggle')?.click(); } },
+      { group: 'Hành động nhanh', title: 'Focus Room Toàn màn hình (Immersive)', sub: 'Ẩn thanh điều hướng để đắm chìm trong phòng học pixel', run: () => { showTab('focus'); setTimeout(() => window.FocusRoom?.toggleImmersive(), 80); } },
+      { group: 'Hành động nhanh', title: 'Bắt đầu Pomodoro 25 phút', sub: 'Mở Focus Room và bấm giờ ngay', run: () => { showTab('focus'); setTimeout(() => window.FocusRoom?.startQuick(), 80); } },
       { group: 'Hành động nhanh', title: 'Mở Gia sư AI 24/7', sub: 'Hỏi đáp trực tiếp theo nội dung bài học', run: () => openTutorDrawer() },
       { group: 'Hành động nhanh', title: 'Bật / Tắt Zen Focus Mode', sub: 'Làm dịu giao diện để tập trung sâu (Ctrl+Shift+Z)', run: () => toggleZenMode() },
       { group: 'Hành động nhanh', title: 'Bật âm thanh Brown Noise', sub: 'Âm thanh nền Web Audio giúp tăng độ tập trung', run: () => { AmbientAudio.play('brown'); toast('Đã bật Brown Noise!'); } },
@@ -3056,10 +3071,26 @@ ORDER BY tong_gio_hoc DESC;`;
     }
   });
 
+  // Bridge for Focus Room Pro Max -> StudyAgent & Neon Postgres
+  window.StudyAgentBridge = {
+    toast,
+    async saveSession(payload) {
+      try {
+        const r = await api('study-sessions', { body: payload });
+        if (r.totalPoints != null) animateNumber($('hudPts'), r.totalPoints);
+        refreshAll();
+        if (currentTab === 'prog') loadProgress();
+        return r;
+      } catch (err) {
+        toast('Không lưu được phiên Focus Room: ' + err.message, { tone: 'err' });
+        return null;
+      }
+    },
+  };
+
   // Dashboard Quick Action Chips
   $('qaStartPomo')?.addEventListener('click', () => {
-    $('timer')?.classList.remove('minimized');
-    if (!tOn) $('tToggle')?.click();
+    showTab('focus');
   });
   $('qaOpenCards')?.addEventListener('click', () => showTab('cards'));
   $('qaOpenTutor')?.addEventListener('click', openTutorDrawer);

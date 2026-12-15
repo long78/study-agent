@@ -2104,6 +2104,7 @@ async function handler(req, res) {
     '/index.html': path.join(PUB, 'index.html'),
     '/styles.css': path.join(PUB, 'styles.css'),
     '/scene3d.js': path.join(PUB, 'scene3d.js'),
+    '/focus-room.js': path.join(PUB, 'focus-room.js'),
     '/app.js': path.join(PUB, 'app.js'),
   };
   let file = pathname === '/' ? '/index.html' : pathname;

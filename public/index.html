@@ -15,6 +15,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js" defer></script>
 <script src="/scene3d.js" defer></script>
+<script src="/focus-room.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -60,6 +61,10 @@
       <button class="nav-item" data-nav="sched">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>
         <span>Lịch thi</span>
+      </button>
+      <button class="nav-item" data-nav="focus">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3v2M21 12h-2M12 21v-2M3 12h2"/></svg>
+        <span>Focus Room</span>
       </button>
       <button class="nav-item" data-nav="prog">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
@@ -115,6 +120,10 @@
   <button data-nav="stages">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
     <span>Màn chơi</span>
+  </button>
+  <button data-nav="focus">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+    <span>Focus</span>
   </button>
   <button data-nav="prog">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
@@ -243,7 +252,7 @@
       <div class="quick-actions-bar">
         <button type="button" class="qa-chip" id="qaStartPomo">
           <span class="qa-dot" style="background:var(--accent)"></span>
-          <span>Bắt đầu phiên 25p Focus</span>
+          <span>Vào Focus Room (Lofi &amp; Pixel)</span>
           <kbd>P</kbd>
         </button>
         <button type="button" class="qa-chip" id="qaOpenCards">
@@ -686,6 +695,229 @@
 
       <!-- Winding Stage Map -->
       <div id="stageList" class="stage-map-shell"></div>
+    </section>
+
+    <!-- ===== 4B. FOCUS ROOM PRO MAX (PIXEL SANCTUARY + VINYL TURNTABLE + LOFI/RAIN/YOUTUBE + NEON SYNC) ===== -->
+    <section id="s-focus" class="view-panel hide">
+      <div class="fr-stage fr-scene-forest" id="frStage">
+        <!-- Animated 6-Scene Pixel Art Backdrop -->
+        <canvas id="frCanvas" class="fr-pixel-canvas" aria-hidden="true"></canvas>
+        <div class="fr-atmosphere-tint" aria-hidden="true"></div>
+        <div class="fr-grain" aria-hidden="true"></div>
+
+        <!-- Floating Exit Pill when Immersive Fullscreen -->
+        <button type="button" class="fr-exit-immersive hide" id="frExitImmersive">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          <span>Thoát toàn màn hình</span>
+          <kbd>ESC</kbd>
+        </button>
+
+        <div class="fr-shell">
+          <!-- Top Scene Control Ribbon -->
+          <div class="fr-top-bar">
+            <div class="fr-brand-block">
+              <div class="fr-live-badge">
+                <span class="pulse-dot"></span>
+                <span>Focus Room · Sanctuary</span>
+              </div>
+              <h1 id="frSceneTitle">Rừng đêm</h1>
+              <p id="frSceneDesc">Đom đóm &amp; ánh trăng giữa rừng thông</p>
+            </div>
+
+            <div class="fr-scene-dock" role="group" aria-label="Chọn khung cảnh pixel">
+              <button type="button" class="fr-scene-btn active" data-frscene="forest" title="Rừng đêm" aria-pressed="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 5 13h4l-3 6h12l-3-6h4z"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+                <span>Rừng đêm</span>
+              </button>
+              <button type="button" class="fr-scene-btn" data-frscene="attic" title="Gác mái" aria-pressed="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/><rect x="10" y="13" width="4" height="4"/></svg>
+                <span>Gác mái</span>
+              </button>
+              <button type="button" class="fr-scene-btn" data-frscene="rain" title="Thành phố mưa" aria-pressed="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 16.5A4.5 4.5 0 0 0 17.5 8h-1.8A6 6 0 1 0 5 14"/><line x1="8" y1="17" x2="7" y2="21"/><line x1="12" y1="17" x2="11" y2="21"/><line x1="16" y1="17" x2="15" y2="21"/></svg>
+                <span>Mưa đêm</span>
+              </button>
+              <button type="button" class="fr-scene-btn" data-frscene="sakura" title="Hoa anh đào" aria-pressed="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2.5"/><path d="M12 2c2 3 2 6 0 7.5C10 8 10 5 12 2zM22 12c-3 2-6 2-7.5 0 1.5-2 4.5-2 7.5 0zM12 22c-2-3-2-6 0-7.5 2 1.5 2 4.5 0 7.5zM2 12c3-2 6-2 7.5 0C8 14 5 14 2 12z"/></svg>
+                <span>Anh đào</span>
+              </button>
+              <button type="button" class="fr-scene-btn" data-frscene="roadtrip" title="Đêm đường dài" aria-pressed="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20 8 4h8l4 16"/><line x1="12" y1="6" x2="12" y2="9"/><line x1="12" y1="13" x2="12" y2="16"/></svg>
+                <span>Đường dài</span>
+              </button>
+              <button type="button" class="fr-scene-btn" data-frscene="nostalgia" title="Kỷ niệm tuổi thơ" aria-pressed="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="13" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
+                <span>Tuổi thơ</span>
+              </button>
+              <span class="fr-dock-sep" aria-hidden="true"></span>
+              <button type="button" class="fr-scene-icon-btn" id="frAutoCycleBtn" title="Tự động đổi khung cảnh mỗi 30 giây" aria-pressed="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              </button>
+              <button type="button" class="fr-scene-icon-btn" id="frImmersiveBtn" title="Chế độ tập trung toàn màn hình">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Main Glass Console Grid -->
+          <div class="fr-grid">
+            <!-- Left: Precision Pomodoro Console -->
+            <div class="fr-glass-card fr-timer-card" id="frTimerCard">
+              <div class="fr-card-head">
+                <div>
+                  <span class="fr-kicker">ĐỒNG HỒ TẬP TRUNG · ĐỒNG BỘ NEON</span>
+                  <h2>Phiên học chuyên sâu</h2>
+                </div>
+                <span class="fr-status-pill" id="frStatusPill">
+                  <i class="fr-status-dot"></i>
+                  <span id="frStatusText">Sẵn sàng</span>
+                </span>
+              </div>
+
+              <div class="fr-subject-row">
+                <select id="frSubjectSel" aria-label="Chọn môn học cho phiên Focus Room">
+                  <option value="">Tự học chung (tự lưu Neon)</option>
+                </select>
+              </div>
+
+              <div class="fr-ring-stage">
+                <svg class="fr-ring-svg" viewBox="0 0 240 240" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="frRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#14e2c6"/>
+                      <stop offset="55%" stop-color="#38bdf8"/>
+                      <stop offset="100%" stop-color="#fbbf24"/>
+                    </linearGradient>
+                  </defs>
+                  <circle class="fr-ring-track" cx="120" cy="120" r="104"/>
+                  <circle class="fr-ring-prog" id="frRingProg" cx="120" cy="120" r="104" stroke-dasharray="653.45" stroke-dashoffset="0"/>
+                </svg>
+                <div class="fr-ring-center">
+                  <div class="fr-clock mono" id="frClock" aria-live="polite">25:00</div>
+                  <input class="fr-label-input" id="frSessionLabel" value="Phiên tập trung" maxlength="48" aria-label="Nhãn phiên tập trung">
+                </div>
+              </div>
+
+              <div class="fr-controls">
+                <button type="button" class="fr-round-btn" id="frResetBtn" title="Đặt lại đồng hồ" aria-label="Đặt lại">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                </button>
+                <button type="button" class="btn btn-primary fr-play-btn" id="frPlayBtn">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                  <span>Bắt đầu</span>
+                </button>
+                <button type="button" class="fr-round-btn" id="frQuick25Btn" title="Về nhanh 25 phút" aria-label="Về 25 phút">
+                  <span class="mono" style="font-size:12px;font-weight:800">25</span>
+                </button>
+                <button type="button" class="btn btn-amber btn-sm hide" id="frSaveBtn" title="Lưu thời gian đã tập trung vào Neon">Lưu phiên</button>
+              </div>
+
+              <div class="fr-presets">
+                <button type="button" class="fr-preset-btn" data-frmins="15">15p</button>
+                <button type="button" class="fr-preset-btn active" data-frmins="25">25p</button>
+                <button type="button" class="fr-preset-btn" data-frmins="50">50p</button>
+                <button type="button" class="fr-preset-btn" data-frmins="90">90p</button>
+                <div class="fr-custom-wrap">
+                  <input id="frCustomMins" type="number" min="1" max="300" placeholder="Tùy chỉnh (p)">
+                  <button type="button" class="btn btn-ghost btn-xs" id="frCustomStartBtn">Chạy</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Column: Vinyl Turntable + Sanctuary Neon Telemetry -->
+            <div class="fr-side-col">
+              <div class="fr-glass-card fr-vinyl-card">
+                <div class="fr-card-head">
+                  <div>
+                    <span class="fr-kicker">MÁY QUAY ĐĨA THAN · ANALOG LOFI</span>
+                    <h2>Góc nhạc tập trung</h2>
+                  </div>
+                  <div class="fr-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                </div>
+
+                <div class="fr-turntable" id="frTurntable">
+                  <div class="fr-platter">
+                    <div class="fr-vinyl-disc" id="frVinylDisc">
+                      <div class="fr-vinyl-sheen"></div>
+                      <div class="fr-vinyl-label">
+                        <img id="frVinylThumb" class="fr-vinyl-thumb hide" alt="Ảnh bìa nhạc YouTube">
+                        <div class="fr-vinyl-default" id="frVinylDefaultLabel">
+                          <strong>FOCUS</strong>
+                          <span>ROOM</span>
+                        </div>
+                      </div>
+                      <div class="fr-spindle"></div>
+                    </div>
+                  </div>
+                  <div class="fr-tonearm-pivot">
+                    <div class="fr-tonearm">
+                      <div class="fr-cartridge"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="fr-vinyl-status" id="frVinylStatus">Đĩa đang nghỉ · Bấm Play để mở nhạc</div>
+
+                <!-- YouTube Lofi Player Bar -->
+                <form class="fr-yt-form" id="frYtForm">
+                  <input id="frYtInput" type="text" placeholder="Dán link YouTube Lofi / Study Music…" aria-label="Link YouTube nhạc học">
+                  <button type="submit" class="btn btn-primary btn-xs">Phát YT</button>
+                  <button type="button" class="btn btn-ghost btn-xs hide" id="frYtStopBtn">Dừng</button>
+                </form>
+                <div class="fr-yt-presets">
+                  <button type="button" data-ytpreset="https://www.youtube.com/watch?v=jfKfPfyJRdk">Lofi Girl Live</button>
+                  <button type="button" data-ytpreset="https://www.youtube.com/watch?v=4xDzrJKXOOY">Synthwave Focus</button>
+                  <button type="button" data-ytpreset="https://www.youtube.com/watch?v=lTRiuFIWV54">1AM Study Session</button>
+                </div>
+              </div>
+
+              <!-- Today's Neon Sanctuary Telemetry -->
+              <div class="fr-glass-card fr-telemetry-card">
+                <div class="fr-tele-grid">
+                  <div>
+                    <span class="fr-tele-label">Hôm nay</span>
+                    <strong class="mono" id="frTodayMin">0p</strong>
+                  </div>
+                  <div>
+                    <span class="fr-tele-label">Chuỗi ngày</span>
+                    <strong class="mono" style="color:var(--amber)" id="frStreakVal">0 ngày</strong>
+                  </div>
+                  <div>
+                    <span class="fr-tele-label">Tổng Neon</span>
+                    <strong class="mono" style="color:var(--accent)" id="frTotalHours">0.0h</strong>
+                  </div>
+                </div>
+                <div class="fr-tele-bar-wrap">
+                  <div class="fr-tele-bar"><i id="frGoalFill" style="width:0%"></i></div>
+                  <span class="mono" id="frGoalPct">0% mục tiêu 120p</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Floating Audio Studio Bar -->
+          <div class="fr-audio-dock">
+            <button type="button" class="fr-audio-play" id="frAudioPlayBtn" aria-label="Phát hoặc tạm dừng âm thanh Focus Room">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            </button>
+            <div class="fr-audio-chips">
+              <button type="button" class="fr-audio-chip" id="frLofiChip">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                <span>Lofi Chords</span>
+              </button>
+              <button type="button" class="fr-audio-chip" id="frRainChip">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 16.5A4.5 4.5 0 0 0 17.5 8h-1.8A6 6 0 1 0 5 14"/><line x1="8" y1="17" x2="7" y2="21"/><line x1="12" y1="17" x2="11" y2="21"/><line x1="16" y1="17" x2="15" y2="21"/></svg>
+                <span>Mưa Stereo</span>
+              </button>
+            </div>
+            <div class="fr-vol-wrap">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              <input id="frVolumeRange" type="range" min="0" max="1" step="0.01" value="0.7" aria-label="Âm lượng Focus Room">
+              <span class="mono" id="frVolPct">70%</span>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- ===== 5. TIẾN ĐỘ & THỐNG KÊ GIỜ HỌC NEON ===== -->
