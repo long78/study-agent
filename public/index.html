@@ -49,6 +49,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="M12 18v4"/><path d="m4.93 4.93 2.83 2.83"/><path d="m16.24 16.24 2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><path d="m4.93 19.07 2.83-2.83"/><path d="m16.24 7.76 2.83-2.83"/><circle cx="12" cy="12" r="3"/></svg>
         <span>AI Agent</span>
       </button>
+      <button class="nav-item" data-nav="essay">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <span>Tự luận</span>
+      </button>
       <button class="nav-item" data-nav="cards">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="16" height="14" rx="2.5"/><path d="M6 2h12a2.5 2.5 0 0 1 2.5 2.5V15"/></svg>
         <span>Thẻ nhớ</span>
@@ -112,6 +116,10 @@
   <button data-nav="agent">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg>
     <span>AI</span>
+  </button>
+  <button data-nav="essay">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+    <span>Tự luận</span>
   </button>
   <button data-nav="cards">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="16" height="14" rx="2.5"/><path d="M6 2h12a2.5 2.5 0 0 1 2.5 2.5V15"/></svg>
@@ -258,6 +266,10 @@
         <button type="button" class="qa-chip" id="qaOpenCards">
           <span class="qa-dot" style="background:var(--sky)"></span>
           <span id="qaCardsLabel">Ôn Thẻ nhớ (SM-2)</span>
+        </button>
+        <button type="button" class="qa-chip" id="qaOpenEssay">
+          <span class="qa-dot" style="background:#a78bfa"></span>
+          <span>Làm Tự luận &amp; AI chấm</span>
         </button>
         <button type="button" class="qa-chip" id="qaOpenTutor">
           <span class="qa-dot" style="background:var(--amber)"></span>
@@ -491,10 +503,16 @@
               </div>
               <ol id="agPrac" class="styled-list"></ol>
             </div>
-            <button class="btn btn-amber btn-full" id="bPrac">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              <span>Đánh dấu đã hoàn thành thực hành (+20 XP)</span>
-            </button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-primary" id="btnPracToEssay" style="flex:1">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                <span>Làm tự luận &amp; AI chấm →</span>
+              </button>
+              <button class="btn btn-amber" id="bPrac" style="flex:1">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Hoàn thành thực hành (+20 XP)</span>
+              </button>
+            </div>
           </div>
 
           <div class="card-3d span-all">
@@ -521,6 +539,267 @@
             <ul id="agTips" class="styled-list"></ul>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ===== 2A. TỰ LUẬN & AI CHẤM BÀI ===== -->
+    <section id="s-essay" class="view-panel hide">
+      <div class="page-hero">
+        <div>
+          <h1>Phòng luyện Tự luận &amp; AI Chấm bài</h1>
+          <p>Viết bài trực tiếp trên web hoặc nộp file (.pdf, .docx, .txt, .md) và ảnh chụp bài viết tay — AI chấm điểm chi tiết theo tiêu chí, chỉ ra lỗi sai và viết bài mẫu chuẩn.</p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnEsNewBlank">+ Bài tự luận mới</button>
+        </div>
+      </div>
+
+      <!-- KPI Strip -->
+      <div class="kpi-strip fc-kpi-strip">
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Bài tự luận đã chấm</span><span style="color:#a78bfa">✎</span></div>
+          <div class="kpi-value mono" id="esStatCount">0</div>
+          <div class="kpi-sub">Lưu lịch sử để đối chiếu tiến bộ</div>
+        </div>
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Điểm trung bình</span><span style="color:var(--accent)">★</span></div>
+          <div class="kpi-value mono" id="esStatAvg" style="color:var(--accent)">—</div>
+          <div class="kpi-sub">Thang điểm 10.0</div>
+        </div>
+        <div class="card-3d kpi-card">
+          <div class="kpi-label"><span>Điểm cao nhất</span><span style="color:var(--amber)">▲</span></div>
+          <div class="kpi-value mono" id="esStatBest" style="color:var(--amber)">—</div>
+          <div class="kpi-sub">Cộng +15 đến +40 XP mỗi bài</div>
+        </div>
+      </div>
+
+      <!-- Card 1: Đề bài tự luận -->
+      <div class="card-3d" style="margin-bottom:20px">
+        <div class="card-head">
+          <div class="card-title">
+            <span class="card-icon" style="background:rgba(167,139,250,0.16);color:#c4b5fd;border-color:rgba(167,139,250,0.3)">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </span>
+            <span>Bước 1 · Chọn hoặc tạo đề bài tự luận</span>
+          </div>
+          <label class="btn btn-ghost btn-xs" style="cursor:pointer" title="Tải file đề bài (.pdf, .docx, .txt, .md)">
+            <span>Tải file đề</span>
+            <input id="esPromptFile" type="file" accept=".txt,.md,.pdf,.docx" style="display:none">
+          </label>
+        </div>
+
+        <div class="es-setup-grid">
+          <div>
+            <label class="field-label" for="esSubSel">Môn học (tùy chọn)</label>
+            <select id="esSubSel"></select>
+          </div>
+          <div>
+            <label class="field-label" for="esLessonSel">Bài học tham chiếu (tùy chọn)</label>
+            <select id="esLessonSel"></select>
+          </div>
+          <div>
+            <label class="field-label" for="esDiffSel">Mức độ đề AI tạo</label>
+            <select id="esDiffSel">
+              <option value="easy">Cơ bản</option>
+              <option value="medium" selected>Trung bình – Khá</option>
+              <option value="hard">Nâng cao – Vận dụng</option>
+              <option value="exam">Đề thi học kỳ chuẩn</option>
+            </select>
+          </div>
+          <div style="display:flex;align-items:end">
+            <button type="button" class="btn btn-primary btn-full" id="btnEsGenPrompt">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>AI tạo đề từ bài học</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="esQuickDrills" class="es-quick-drills hide"></div>
+
+        <div style="margin-top:14px">
+          <label class="field-label" for="esPrompt">Nội dung đề bài / Câu hỏi tự luận</label>
+          <textarea id="esPrompt" style="min-height:110px" placeholder="Nhập câu hỏi tự luận của bạn, tải file đề thi hoặc bấm 'AI tạo đề từ bài học'…"></textarea>
+        </div>
+
+        <details class="es-rubric-details" id="esRubricDetails">
+          <summary>Tiêu chí chấm điểm / Đáp án gợi ý (không bắt buộc — AI sẽ bám sát nếu bạn nhập)</summary>
+          <textarea id="esRubric" style="min-height:80px;margin-top:10px" placeholder="Ví dụ: Ý 1 (4đ): Nêu đúng định nghĩa… Ý 2 (3đ): Phân tích… Ý 3 (3đ): Ví dụ thực tế…"></textarea>
+        </details>
+      </div>
+
+      <!-- Card 2: Làm bài trực tiếp hoặc Nộp file / Ảnh -->
+      <div class="card-3d" style="margin-bottom:20px">
+        <div class="card-head" style="flex-wrap:wrap;gap:12px">
+          <div class="card-title">
+            <span class="card-icon sky">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </span>
+            <span>Bước 2 · Làm bài trực tiếp hoặc Nộp file cho AI chấm</span>
+          </div>
+
+          <!-- Mini Exam Timer -->
+          <div class="es-timer-bar">
+            <span class="es-timer-clock mono" id="esTimerClock">25:00</span>
+            <button type="button" class="btn btn-ghost btn-xs" id="btnEsTimerToggle">Bắt đầu giờ</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="btnEsTimerReset" title="Đặt lại đồng hồ">↺</button>
+            <select id="esTimerPreset" class="es-timer-sel" aria-label="Thời gian làm bài">
+              <option value="15">15p</option>
+              <option value="25" selected>25p</option>
+              <option value="45">45p</option>
+              <option value="60">60p</option>
+              <option value="90">90p</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Mode Switcher -->
+        <div class="seg-switch es-mode-switch" role="tablist">
+          <button type="button" class="on" id="esTabEditor" role="tab" aria-selected="true">✎ Làm trực tiếp trên web</button>
+          <button type="button" class="" id="esTabUpload" role="tab" aria-selected="false">📎 Nộp file / Ảnh bài viết tay</button>
+        </div>
+
+        <!-- Mode 1: Direct Writing Editor -->
+        <div id="esPanelEditor">
+          <div class="es-editor-toolbar">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-ghost btn-xs" id="btnEsOutline">+ Chèn khung dàn ý</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnEsClearAnswer">Xóa bài viết</button>
+            </div>
+            <div class="es-word-meta">
+              <span class="badge badge-neutral mono" id="esWordCount">0 từ · 0 ký tự</span>
+              <span class="es-draft-state" id="esDraftState">Tự động lưu nháp</span>
+            </div>
+          </div>
+          <textarea id="esAnswer" class="es-answer-area" placeholder="Viết bài tự luận của bạn vào đây… (Bạn có thể kết hợp vừa viết trực tiếp vừa đính kèm file/ảnh ở tab bên cạnh)"></textarea>
+        </div>
+
+        <!-- Mode 2: File & Image Upload -->
+        <div id="esPanelUpload" class="hide">
+          <div class="dropzone es-dropzone" id="esDropzone">
+            <div class="dropzone-info">
+              <span class="card-icon sky">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </span>
+              <div>
+                <strong id="esDropTitle">Kéo thả bài làm hoặc chọn file từ máy</strong>
+                <span>Hỗ trợ file văn bản (.pdf, .docx, .txt, .md) và ảnh chụp bài viết tay (.png, .jpg, .webp)</span>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <label class="btn btn-primary btn-sm" style="cursor:pointer">
+                <span>Chọn file / ảnh</span>
+                <input id="esAnswerFile" type="file" accept=".txt,.md,.pdf,.docx,.png,.jpg,.jpeg,.webp" style="display:none">
+              </label>
+              <button type="button" class="btn btn-ghost btn-sm hide" id="btnEsRemoveFile">Gỡ file</button>
+            </div>
+          </div>
+
+          <!-- Uploaded File / Image Preview -->
+          <div id="esFilePreview" class="es-file-preview hide"></div>
+        </div>
+
+        <div class="es-submit-bar">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary" id="btnEsGrade">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>Nộp bài &amp; Cho AI chấm điểm</span>
+            </button>
+            <span class="badge badge-neutral hide" id="esAttachBadge"></span>
+          </div>
+          <span class="msg" id="esMsg" style="margin:0"></span>
+        </div>
+      </div>
+
+      <!-- AI Grading Loader -->
+      <div class="ai-loader hide" id="esLoader" role="status" aria-live="polite" style="margin-bottom:20px">
+        <div class="ai-orb"><div class="ai-orb-core"></div></div>
+        <div>
+          <h4>AI giám khảo đang đọc và chấm bài tự luận…</h4>
+          <p>Đang đối chiếu với đề bài, tiêu chí biểu điểm, chỉ ra lỗi sai và soạn bài làm mẫu tham khảo.</p>
+        </div>
+      </div>
+
+      <!-- Card 3: AI Grading Result -->
+      <div id="esResultCard" class="card-3d es-result-card hide" style="margin-bottom:20px">
+        <div class="card-head">
+          <div class="card-title">
+            <span class="card-icon emerald">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            </span>
+            <span>Kết quả chấm điểm từ AI</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span class="badge badge-mcq mono" id="esResultEngine">AI</span>
+            <button type="button" class="btn btn-amber btn-xs" id="btnEsRetry">Làm lại để tăng điểm</button>
+          </div>
+        </div>
+
+        <div class="es-score-hero">
+          <div class="es-score-ring-box">
+            <svg viewBox="0 0 120 120">
+              <circle class="ring-track" cx="60" cy="60" r="50"/>
+              <circle class="ring-val" id="esScoreRing" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"/>
+            </svg>
+            <div class="ring-center">
+              <strong id="esScoreVal">0.0</strong>
+              <span>/ 10 điểm</span>
+            </div>
+          </div>
+          <div class="es-score-summary">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <span class="badge badge-gold" id="esGradeLabel">Đánh giá</span>
+              <span class="badge badge-ok mono hide" id="esXpBadge">+0 XP</span>
+            </div>
+            <p id="esSummaryText"></p>
+          </div>
+        </div>
+
+        <div id="esExtractedBox" class="es-extracted-box hide"></div>
+
+        <!-- Rubric Criteria Breakdown -->
+        <div style="margin-top:18px">
+          <div class="unit-section-label"><span>◈</span><span>Chi tiết điểm theo từng tiêu chí</span></div>
+          <div id="esCriteriaList" class="es-criteria-grid"></div>
+        </div>
+
+        <!-- Strengths / Weaknesses / Suggestions -->
+        <div class="es-feedback-grid">
+          <div class="es-fb-box ok">
+            <h4>✓ Điểm mạnh</h4>
+            <ul id="esStrengths" class="styled-list"></ul>
+          </div>
+          <div class="es-fb-box bad">
+            <h4>! Lỗi sai &amp; Ý còn thiếu</h4>
+            <ul id="esWeaknesses" class="styled-list"></ul>
+          </div>
+          <div class="es-fb-box tip">
+            <h4>✦ Gợi ý cải thiện</h4>
+            <ul id="esSuggestions" class="styled-list"></ul>
+          </div>
+        </div>
+
+        <!-- Model Answer -->
+        <div id="esModelWrap" class="es-model-wrap hide">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px">
+            <div class="unit-section-label" style="margin:0;color:var(--accent)"><span>★</span><span>Bài làm mẫu tham khảo (mục tiêu 9.5–10đ)</span></div>
+            <button type="button" class="btn btn-ghost btn-xs" id="btnEsToggleModel">Ẩn bài mẫu</button>
+          </div>
+          <div id="esModelAnswer" class="es-model-body"></div>
+        </div>
+      </div>
+
+      <!-- Card 4: Lịch sử bài tự luận đã nộp -->
+      <div class="card-3d">
+        <div class="card-head">
+          <div class="card-title">
+            <span class="card-icon amber">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </span>
+            <span>Lịch sử bài tự luận đã chấm</span>
+          </div>
+          <span class="badge badge-neutral mono" id="esHistBadge">0 bài</span>
+        </div>
+        <div id="esHistoryList"></div>
       </div>
     </section>
 

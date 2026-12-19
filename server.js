@@ -1862,6 +1862,159 @@ const api = {
     await db.run('DELETE FROM tutor_messages WHERE user_id=?', [user.id]);
     return { ok: true, data: { cleared: true } };
   },
+
+  // ---------------- PRO MAX: Tự luận & AI Chấm bài (Làm trực tiếp / Nộp file / Ảnh viết tay) ----------------
+  async listEssays(req, user) {
+    const rows = await db.all(
+      `SELECT e.id, e.subject_id, e.lesson_id, e.prompt, e.rubric, e.answer_text, e.file_name,
+              e.submission_mode, e.score, e.max_score, e.grade_json, e.engine, e.created_at,
+              s.name AS subject_name, l.title AS lesson_title
+       FROM essay_submissions e
+       LEFT JOIN subjects s ON s.id = e.subject_id
+       LEFT JOIN lessons l ON l.id = e.lesson_id
+       WHERE e.user_id=?
+       ORDER BY e.id DESC LIMIT 40`,
+      [user.id]
+    );
+    const items = rows.map((r) => {
+      let grade = {};
+      try { grade = JSON.parse(r.grade_json || '{}'); } catch {}
+      return { ...r, score: Number(r.score) || 0, max_score: Number(r.max_score) || 10, grade };
+    });
+    const count = items.length;
+    const avgScore = count ? Number((items.reduce((a, b) => a + b.score, 0) / count).toFixed(2)) : 0;
+    const bestScore = count ? Math.max(...items.map((x) => x.score)) : 0;
+    return { ok: true, data: { items, stats: { count, avgScore, bestScore } } };
+  },
+
+  async deleteEssay(req, user, id) {
+    await db.run('DELETE FROM essay_submissions WHERE id=? AND user_id=?', [id, user.id]);
+    return { ok: true, data: { deleted: true } };
+  },
+
+  async generateEssayPrompt(req, user, body) {
+    const subjectId = body.subject_id ? Number(body.subject_id) : null;
+    const lessonId = body.lesson_id ? Number(body.lesson_id) : null;
+    const difficulty = ['easy', 'medium', 'hard', 'exam'].includes(body.difficulty) ? body.difficulty : 'medium';
+    const customTopic = String(body.topic || '').trim().slice(0, 300);
+
+    let sub = null;
+    let lesson = null;
+    let anaData = null;
+    if (lessonId) {
+      lesson = await db.get('SELECT * FROM lessons WHERE id=? AND user_id=?', [lessonId, user.id]);
+      if (lesson && !subjectId) sub = await db.get('SELECT * FROM subjects WHERE id=? AND user_id=?', [lesson.subject_id, user.id]);
+      const ana = await db.get('SELECT data FROM analyses WHERE user_id=? AND lesson_id=? ORDER BY id DESC LIMIT 1', [user.id, lessonId]);
+      if (ana) { try { anaData = JSON.parse(ana.data); } catch {} }
+    }
+    if (subjectId && !sub) {
+      sub = await db.get('SELECT * FROM subjects WHERE id=? AND user_id=?', [subjectId, user.id]);
+    }
+
+    const result = await callEssayPromptAI({ subject: sub, lesson, anaData, difficulty, customTopic });
+    return { ok: true, data: result };
+  },
+
+  async gradeEssay(req, user, body) {
+    const prompt = String(body.prompt || '').trim();
+    const rubric = String(body.rubric || '').trim().slice(0, 2000);
+    const answerText = String(body.answer_text || '').trim();
+    const fileName = body.file_name ? String(body.file_name).trim().slice(0, 180) : null;
+    const submissionMode = ['editor', 'file', 'image', 'hybrid'].includes(body.submission_mode) ? body.submission_mode : 'editor';
+    const imageDataUrl = typeof body.image_data_url === 'string' && body.image_data_url.startsWith('data:image/')
+      ? body.image_data_url
+      : null;
+
+    if (!prompt) {
+      return { ok: false, status: 400, error: 'Hãy nhập hoặc chọn đề bài tự luận trước khi chấm.' };
+    }
+    if (!answerText && !imageDataUrl) {
+      return { ok: false, status: 400, error: 'Hãy viết bài làm trực tiếp hoặc tải lên file / ảnh bài làm để AI chấm.' };
+    }
+    if (imageDataUrl && imageDataUrl.length > 6_000_000) {
+      return { ok: false, status: 400, error: 'Ảnh bài làm quá lớn (>4MB). Hãy chọn ảnh nhẹ hơn hoặc nén lại.' };
+    }
+
+    const subjectId = body.subject_id ? Number(body.subject_id) : null;
+    const lessonId = body.lesson_id ? Number(body.lesson_id) : null;
+
+    let sub = null;
+    let lesson = null;
+    let anaData = null;
+    if (lessonId) {
+      lesson = await db.get('SELECT * FROM lessons WHERE id=? AND user_id=?', [lessonId, user.id]);
+      if (lesson && !subjectId) sub = await db.get('SELECT * FROM subjects WHERE id=? AND user_id=?', [lesson.subject_id, user.id]);
+      const ana = await db.get('SELECT data FROM analyses WHERE user_id=? AND lesson_id=? ORDER BY id DESC LIMIT 1', [user.id, lessonId]);
+      if (ana) { try { anaData = JSON.parse(ana.data); } catch {} }
+    }
+    if (subjectId && !sub) {
+      sub = await db.get('SELECT * FROM subjects WHERE id=? AND user_id=?', [subjectId, user.id]);
+    }
+
+    const { grade, engine } = await callEssayGraderAI({
+      prompt,
+      rubric,
+      answerText: answerText.slice(0, 35000),
+      imageDataUrl,
+      subject: sub,
+      lesson,
+      anaData,
+    });
+
+    const finalScore = Number(grade.score) || 0;
+    const maxScore = Number(grade.maxScore) || 10;
+    const storedAnswer = answerText
+      ? answerText.slice(0, 20000)
+      : (grade.extractedText ? `[Trích từ ảnh bài làm]\n${grade.extractedText}` : '[Bài làm nộp bằng ảnh]');
+
+    const ins = await db.run(
+      `INSERT INTO essay_submissions
+       (user_id, subject_id, lesson_id, prompt, rubric, answer_text, file_name, submission_mode, score, max_score, grade_json, engine)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [
+        user.id,
+        sub?.id || subjectId || null,
+        lesson?.id || lessonId || null,
+        prompt.slice(0, 4000),
+        rubric || null,
+        storedAnswer,
+        fileName,
+        submissionMode,
+        finalScore,
+        maxScore,
+        JSON.stringify(grade),
+        engine,
+      ]
+    );
+
+    const xpEarned = Math.max(15, Math.min(40, Math.round(finalScore * 3.5 + 5)));
+    await db.run(
+      'INSERT INTO points (user_id, lesson_id, amount, reason) VALUES (?,?,?,?)',
+      [user.id, lesson?.id || lessonId || null, xpEarned, 'essay']
+    );
+
+    if (lesson?.id || lessonId) {
+      const lid = lesson?.id || lessonId;
+      const hasPrac = Number((await db.get(
+        'SELECT COUNT(*) n FROM points WHERE user_id=? AND lesson_id=? AND reason=?',
+        [user.id, lid, 'practice']
+      )).n) > 0;
+      if (!hasPrac) await grantPoints(user.id, lid, 'practice');
+    }
+
+    return {
+      ok: true,
+      data: {
+        id: Number(ins.lastInsertRowid),
+        score: finalScore,
+        maxScore,
+        grade,
+        engine,
+        xpEarned,
+        totalPoints: await totalPoints(user.id),
+      },
+    };
+  },
 };
 
 // ---------------- Helpers cho Analytics & AI Tutor ----------------
@@ -1982,6 +2135,416 @@ async function callTutorAI(userMessage, contextText, history, fallbackMeta) {
   };
 }
 
+// ---------------- Helpers cho Tự luận & AI Chấm bài ----------------
+function parseImageDataUrl(dataUrl) {
+  const m = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!m) return null;
+  return { mimeType: m[1], base64: m[2] };
+}
+
+function gradeLabelFromScore(score, maxScore = 10) {
+  const pct = maxScore > 0 ? (score / maxScore) * 10 : 0;
+  if (pct >= 9.0) return 'Xuất sắc';
+  if (pct >= 8.0) return 'Giỏi';
+  if (pct >= 6.5) return 'Khá';
+  if (pct >= 5.0) return 'Trung bình';
+  return 'Cần cố gắng';
+}
+
+function normalizeEssayGrade(raw) {
+  const maxScore = Math.max(1, Number(raw?.maxScore) || 10);
+  const criteria = (Array.isArray(raw?.criteria) ? raw.criteria : [])
+    .map((c) => {
+      const mx = Math.max(0.5, Number(c?.max) || 2.5);
+      const sc = Math.max(0, Math.min(mx, Number(c?.score) || 0));
+      return {
+        name: String(c?.name || 'Tiêu chí'),
+        score: Number(sc.toFixed(2)),
+        max: Number(mx.toFixed(2)),
+        comment: String(c?.comment || ''),
+      };
+    })
+    .filter((c) => c.name);
+
+  let score = Number(raw?.score);
+  if (!Number.isFinite(score)) {
+    score = criteria.length ? criteria.reduce((a, c) => a + c.score, 0) : 0;
+  }
+  score = Number(Math.max(0, Math.min(maxScore, score)).toFixed(2));
+
+  return {
+    score,
+    maxScore,
+    gradeLabel: String(raw?.gradeLabel || gradeLabelFromScore(score, maxScore)),
+    summary: String(raw?.summary || 'AI đã hoàn tất chấm bài tự luận của bạn.'),
+    extractedText: raw?.extractedText ? String(raw.extractedText).slice(0, 4000) : '',
+    criteria: criteria.length ? criteria : [
+      { name: 'Độ chính xác kiến thức', score: Number((score * 0.4).toFixed(2)), max: 4, comment: 'Đánh giá dựa trên độ đúng kiến thức.' },
+      { name: 'Đầy đủ ý trọng tâm', score: Number((score * 0.3).toFixed(2)), max: 3, comment: 'Mức độ bao phủ yêu cầu đề bài.' },
+      { name: 'Lập luận & dẫn chứng', score: Number((score * 0.2).toFixed(2)), max: 2, comment: 'Cách triển khai và minh họa.' },
+      { name: 'Trình bày & vận dụng', score: Number((score * 0.1).toFixed(2)), max: 1, comment: 'Bố cục rõ ràng, mạch lạc.' },
+    ],
+    strengths: Array.isArray(raw?.strengths) ? raw.strengths.map(String).filter(Boolean).slice(0, 6) : [],
+    weaknesses: Array.isArray(raw?.weaknesses) ? raw.weaknesses.map(String).filter(Boolean).slice(0, 6) : [],
+    suggestions: Array.isArray(raw?.suggestions) ? raw.suggestions.map(String).filter(Boolean).slice(0, 6) : [],
+    modelAnswer: String(raw?.modelAnswer || ''),
+  };
+}
+
+async function callJsonAI(systemPrompt, userPrompt, { imageDataUrl = null, maxTokens = 2400 } = {}) {
+  const img = imageDataUrl ? parseImageDataUrl(imageDataUrl) : null;
+
+  const tryOpenAICompat = async (url, key, model, extraHeaders = {}, supportImage = false) => {
+    const userContent = (img && supportImage)
+      ? [
+          { type: 'text', text: userPrompt },
+          { type: 'image_url', image_url: { url: imageDataUrl } },
+        ]
+      : userPrompt;
+    const bodyObj = {
+      model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userContent },
+      ],
+      temperature: 0.3,
+      max_tokens: maxTokens,
+    };
+    if (!img || !supportImage) bodyObj.response_format = { type: 'json_object' };
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...extraHeaders },
+      body: JSON.stringify(bodyObj),
+      signal: AbortSignal.timeout(40000),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status + ': ' + (await res.text()).slice(0, 160));
+    const data = await res.json();
+    const raw = data.choices?.[0]?.message?.content || '';
+    return parseAiJson(raw, model);
+  };
+
+  const tryGemini = async () => {
+    const keys = geminiKeys();
+    if (!keys.length) throw new Error('No GEMINI_API_KEY');
+    const preferred = envKey('GEMINI_MODEL');
+    const models = [...new Set([
+      ...(preferred ? preferred.split(/[\s,;]+/).filter(Boolean) : []),
+      'gemini-2.5-flash',
+      'gemini-flash-latest',
+      'gemini-flash-lite-latest',
+    ])];
+    const parts = [{ text: userPrompt }];
+    if (img) parts.push({ inline_data: { mime_type: img.mimeType, data: img.base64 } });
+    const body = JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ role: 'user', parts }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
+    });
+    let lastErr = null;
+    for (const key of keys) {
+      for (const model of models) {
+        try {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+            body,
+            signal: AbortSignal.timeout(35000),
+          });
+          if (!res.ok) {
+            lastErr = new Error(`Gemini (${model}) HTTP ${res.status}`);
+            continue;
+          }
+          const data = await res.json();
+          const raw = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+          return { parsed: parseAiJson(raw, 'Gemini'), engine: 'gemini:' + model };
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+    }
+    throw lastErr || new Error('Gemini failed');
+  };
+
+  const tryClaude = async () => {
+    const key = envKey('ANTHROPIC_API_KEY');
+    if (!key) throw new Error('No ANTHROPIC_API_KEY');
+    const model = envKey('ANTHROPIC_MODEL') || 'claude-3-5-sonnet-latest';
+    const content = img
+      ? [
+          { type: 'image', source: { type: 'base64', media_type: img.mimeType, data: img.base64 } },
+          { type: 'text', text: userPrompt },
+        ]
+      : userPrompt;
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model, max_tokens: maxTokens, system: systemPrompt, messages: [{ role: 'user', content }] }),
+      signal: AbortSignal.timeout(40000),
+    });
+    if (!res.ok) throw new Error('Claude HTTP ' + res.status);
+    const data = await res.json();
+    const raw = (data.content || []).map((c) => c.text || '').join('');
+    return { parsed: parseAiJson(raw, 'Claude'), engine: 'claude' };
+  };
+
+  const providers = [];
+  if (img) {
+    // Vision-capable providers first when grading handwritten/image submissions
+    if (geminiKey()) providers.push({ name: 'Gemini', fn: tryGemini });
+    if (envKey('OPENAI_API_KEY')) {
+      const m = envKey('OPENAI_MODEL') || 'gpt-4o-mini';
+      providers.push({ name: 'OpenAI', fn: async () => ({ parsed: await tryOpenAICompat('https://api.openai.com/v1/chat/completions', envKey('OPENAI_API_KEY'), m, {}, true), engine: 'openai:' + m }) });
+    }
+    if (envKey('ANTHROPIC_API_KEY')) providers.push({ name: 'Claude', fn: tryClaude });
+    if (envKey('GROQ_API_KEY')) {
+      const m = 'meta-llama/llama-4-scout-17b-16e-instruct';
+      providers.push({ name: 'GroqVision', fn: async () => ({ parsed: await tryOpenAICompat('https://api.groq.com/openai/v1/chat/completions', envKey('GROQ_API_KEY'), m, {}, true), engine: 'groq:' + m }) });
+    }
+    if (envKey('OPENROUTER_API_KEY')) {
+      const m = envKey('OPENROUTER_MODEL') || 'google/gemini-2.0-flash-exp:free';
+      providers.push({ name: 'OpenRouter', fn: async () => ({ parsed: await tryOpenAICompat('https://openrouter.ai/api/v1/chat/completions', envKey('OPENROUTER_API_KEY'), m, { 'X-Title': 'Study-Agent' }, true), engine: 'openrouter' }) });
+    }
+  } else {
+    if (deepseekKey()) {
+      const m = envKey('DEEPSEEK_MODEL') || 'deepseek-chat';
+      providers.push({ name: 'DeepSeek', fn: async () => ({ parsed: await tryOpenAICompat('https://api.deepseek.com/chat/completions', deepseekKey(), m), engine: 'deepseek:' + m }) });
+    }
+    if (envKey('GROQ_API_KEY')) {
+      const m = envKey('GROQ_MODEL') || 'llama-3.3-70b-versatile';
+      providers.push({ name: 'Groq', fn: async () => ({ parsed: await tryOpenAICompat('https://api.groq.com/openai/v1/chat/completions', envKey('GROQ_API_KEY'), m), engine: 'groq:' + m }) });
+    }
+    if (envKey('OPENAI_API_KEY')) {
+      const m = envKey('OPENAI_MODEL') || 'gpt-4o-mini';
+      providers.push({ name: 'OpenAI', fn: async () => ({ parsed: await tryOpenAICompat('https://api.openai.com/v1/chat/completions', envKey('OPENAI_API_KEY'), m), engine: 'openai:' + m }) });
+    }
+    if (envKey('OLLAMA_BASE')) {
+      const m = envKey('OLLAMA_MODEL') || 'qwen2.5:7b';
+      providers.push({
+        name: 'Ollama',
+        fn: async () => {
+          const res = await fetch(`${envKey('OLLAMA_BASE').replace(/\/$/, '')}/api/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: m, prompt: systemPrompt + '\n\n' + userPrompt, format: 'json', stream: false }),
+          });
+          if (!res.ok) throw new Error('Ollama HTTP ' + res.status);
+          const data = await res.json();
+          return { parsed: parseAiJson(data.response || '', 'Ollama'), engine: 'ollama' };
+        },
+      });
+    }
+    if (envKey('OPENROUTER_API_KEY')) {
+      const m = envKey('OPENROUTER_MODEL') || 'meta-llama/llama-3.3-70b-instruct:free';
+      providers.push({ name: 'OpenRouter', fn: async () => ({ parsed: await tryOpenAICompat('https://openrouter.ai/api/v1/chat/completions', envKey('OPENROUTER_API_KEY'), m, { 'X-Title': 'Study-Agent' }), engine: 'openrouter' }) });
+    }
+    if (envKey('ANTHROPIC_API_KEY')) providers.push({ name: 'Claude', fn: tryClaude });
+    if (geminiKey()) providers.push({ name: 'Gemini', fn: tryGemini });
+  }
+
+  for (const p of providers) {
+    try {
+      return await p.fn();
+    } catch (e) {
+      console.log(`[ESSAY-FALLBACK][${p.name}]`, e.message);
+    }
+  }
+  return null;
+}
+
+async function callEssayPromptAI({ subject, lesson, anaData, difficulty, customTopic }) {
+  const diffLabel = {
+    easy: 'Cơ bản (nắm chắc khái niệm, trình bày mạch lạc)',
+    medium: 'Trung bình – Khá (phân tích, so sánh và lấy ví dụ)',
+    hard: 'Nâng cao – Vận dụng cao (liên hệ thực tiễn, phản biện sâu)',
+    exam: 'Đề thi học kỳ chuẩn (cấu trúc nhiều ý rõ ràng như đề thi thật)',
+  }[difficulty] || 'Trung bình – Khá';
+
+  const ctx = [];
+  if (subject) ctx.push(`Môn học: ${subject.name} (Mục tiêu: ${subject.aim_score || 8}/10)`);
+  if (lesson) {
+    ctx.push(`Bài học: ${lesson.title}`);
+    if (lesson.content) ctx.push(`Nội dung giáo trình:\n${String(lesson.content).slice(0, 7000)}`);
+  }
+  if (anaData?.knowledge?.length) {
+    ctx.push('Kiến thức trọng tâm:\n- ' + anaData.knowledge.slice(0, 8).join('\n- '));
+  }
+  if (customTopic) ctx.push(`Chủ đề học sinh yêu cầu thêm: ${customTopic}`);
+
+  const sys = 'Bạn là giảng viên ra đề tự luận ôn thi. Luôn trả về CHÍNH XÁC một JSON hợp lệ bằng tiếng Việt, không kèm văn bản ngoài JSON.';
+  const usr =
+    `Hãy tạo 1 đề bài tự luận mức độ "${diffLabel}" bám sát ngữ cảnh bên dưới.\n` +
+    `Trả về JSON có các trường:\n` +
+    `- title: tên đề ngắn gọn\n` +
+    `- prompt: nội dung đề bài tự luận chi tiết, rõ yêu cầu (có thể chia ý a, b, c)\n` +
+    `- suggestedMinutes: số phút gợi ý (15, 20, 30 hoặc 45)\n` +
+    `- rubric: mảng 4 tiêu chí chấm điểm tổng 10 điểm, mỗi tiêu chí {name, max, desc}\n` +
+    `- keyPoints: mảng 3-5 ý cốt lõi bắt buộc phải có trong bài làm.\n\n` +
+    (ctx.length ? ctx.join('\n\n') : 'Tạo đề tự luận mẫu về phương pháp học tập chủ động và tư duy phản biện.');
+
+  const res = await callJsonAI(sys, usr, { maxTokens: 1600 });
+  if (res?.parsed?.prompt) {
+    const p = res.parsed;
+    const rubricArr = Array.isArray(p.rubric) && p.rubric.length ? p.rubric : [
+      { name: 'Độ chính xác kiến thức', max: 4, desc: 'Nêu đúng khái niệm, định lý, bản chất.' },
+      { name: 'Đầy đủ ý trọng tâm', max: 3, desc: 'Bao phủ đủ các ý đề bài yêu cầu.' },
+      { name: 'Lập luận & dẫn chứng', max: 2, desc: 'Phân tích logic, có ví dụ minh họa.' },
+      { name: 'Trình bày & vận dụng', max: 1, desc: 'Bố cục rõ ràng, mở rộng hợp lý.' },
+    ];
+    return {
+      title: String(p.title || 'Đề tự luận luyện tập'),
+      prompt: String(p.prompt),
+      suggestedMinutes: Math.max(10, Math.min(90, Number(p.suggestedMinutes) || 25)),
+      rubric: rubricArr,
+      keyPoints: Array.isArray(p.keyPoints) ? p.keyPoints.map(String) : [],
+      engine: res.engine,
+    };
+  }
+
+  // Local fallback prompt generator
+  const baseTitle = lesson?.title || customTopic || subject?.name || 'Bài học trọng tâm';
+  const kList = Array.isArray(anaData?.knowledge) && anaData.knowledge.length
+    ? anaData.knowledge.slice(0, 4)
+    : ['Khái niệm cốt lõi và bản chất vấn đề', 'Phân tích cơ chế / công thức / quy trình', 'Ví dụ thực tế minh họa và liên hệ vận dụng'];
+  return {
+    title: `Đề tự luận: ${baseTitle}`,
+    prompt:
+      `Dựa trên nội dung "${baseTitle}", hãy trình bày bài tự luận hoàn chỉnh trả lời các yêu cầu sau:\n` +
+      `1. Trình bày và giải thích các khái niệm, nguyên lý cốt lõi của bài.\n` +
+      `2. Phân tích mối liên hệ giữa các ý trọng tâm và cho ít nhất 1 ví dụ cụ thể minh họa.\n` +
+      `3. Nêu những lỗi thường gặp hoặc ứng dụng thực tế liên quan.`,
+    suggestedMinutes: 25,
+    rubric: [
+      { name: 'Độ chính xác kiến thức', max: 4, desc: 'Đúng định nghĩa, nguyên lý, không sai bản chất.' },
+      { name: 'Đầy đủ ý trọng tâm', max: 3, desc: 'Trả lời đủ cả 3 yêu cầu của đề.' },
+      { name: 'Lập luận & dẫn chứng', max: 2, desc: 'Lập luận chặt chẽ, có ví dụ rõ ràng.' },
+      { name: 'Trình bày & vận dụng', max: 1, desc: 'Mạch lạc, rõ bố cục mở - thân - kết.' },
+    ],
+    keyPoints: kList,
+    engine: 'local',
+  };
+}
+
+function localGradeEssay({ prompt, answerText, imageDataUrl, anaData, lesson }) {
+  if (!answerText && imageDataUrl) {
+    return {
+      engine: 'local',
+      grade: normalizeEssayGrade({
+        score: 0,
+        maxScore: 10,
+        gradeLabel: 'Cần AI Vision',
+        summary: 'Bạn đã nộp bài bằng ảnh chụp, nhưng server hiện chưa cấu hình API key AI có thị giác (Gemini / OpenAI / Claude / Groq Vision) nên chế độ cục bộ chưa thể đọc chữ trên ảnh.',
+        criteria: [
+          { name: 'Độ chính xác kiến thức', score: 0, max: 4, comment: 'Chưa đọc được nội dung ảnh ở chế độ local.' },
+          { name: 'Đầy đủ ý trọng tâm', score: 0, max: 3, comment: 'Hãy cấu hình GEMINI_API_KEY hoặc OPENAI_API_KEY, hoặc tải file .docx/.pdf/.txt.' },
+          { name: 'Lập luận & dẫn chứng', score: 0, max: 2, comment: 'Chưa có văn bản để phân tích.' },
+          { name: 'Trình bày & vận dụng', score: 0, max: 1, comment: 'Chưa có văn bản để phân tích.' },
+        ],
+        strengths: ['Đã nộp ảnh bài làm thành công.'],
+        weaknesses: ['Chế độ cục bộ (local) chỉ chấm được văn bản (.txt, .md, .docx, .pdf có text hoặc viết trực tiếp).'],
+        suggestions: ['Thêm GEMINI_API_KEY (miễn phí) để AI đọc chữ viết tay và chấm ảnh tự động, hoặc gõ / tải file văn bản vào ô bài làm.'],
+        modelAnswer: '',
+      }),
+    };
+  }
+
+  const words = String(answerText || '').trim().split(/\s+/).filter(Boolean);
+  const wc = words.length;
+  const paragraphs = String(answerText || '').split(/\n\s*\n/).filter((p) => p.trim().length > 10).length;
+
+  // Keyword overlap against prompt + lesson/analysis knowledge
+  const refText = [
+    prompt,
+    ...(anaData?.knowledge || []),
+    String(lesson?.content || '').slice(0, 4000),
+  ].join(' ').toLowerCase();
+  const stop = new Set(['của', 'và', 'các', 'những', 'được', 'trong', 'một', 'cho', 'với', 'khi', 'như', 'này', 'theo', 'trên', 'dưới', 'hãy', 'trình', 'bày', 'phân', 'tích', 'bài', 'học']);
+  const refTerms = [...new Set(refText.split(/[^a-z0-9à-ỹđ]+/).filter((w) => w.length >= 4 && !stop.has(w)))].slice(0, 60);
+  const ansLower = String(answerText || '').toLowerCase();
+  const matchedTerms = refTerms.filter((t) => ansLower.includes(t));
+  const overlapRatio = refTerms.length ? Math.min(1, matchedTerms.length / Math.min(16, refTerms.length)) : 0.5;
+
+  const lengthScore = wc >= 250 ? 1 : wc >= 140 ? 0.85 : wc >= 70 ? 0.65 : wc >= 30 ? 0.45 : 0.25;
+  const structScore = paragraphs >= 3 ? 1 : paragraphs >= 2 ? 0.75 : 0.5;
+
+  const c1 = Number((4 * (0.35 + 0.65 * overlapRatio)).toFixed(2));
+  const c2 = Number((3 * (0.3 + 0.7 * ((overlapRatio + lengthScore) / 2))).toFixed(2));
+  const c3 = Number((2 * lengthScore).toFixed(2));
+  const c4 = Number((1 * structScore).toFixed(2));
+  const total = Number(Math.min(9.5, c1 + c2 + c3 + c4).toFixed(2));
+
+  return {
+    engine: 'local',
+    grade: normalizeEssayGrade({
+      score: total,
+      maxScore: 10,
+      summary: `Bài làm dài ${wc} từ (${paragraphs} đoạn), khớp ${matchedTerms.length} thuật ngữ trọng tâm với đề/bài học. (Đang chấm ở chế độ ước lượng cục bộ — thêm API key AI để nhận xét chuyên sâu theo từng câu.)`,
+      criteria: [
+        { name: 'Độ chính xác kiến thức', score: c1, max: 4, comment: `Bám sát ${Math.round(overlapRatio * 100)}% từ khóa cốt lõi của đề và giáo trình.` },
+        { name: 'Đầy đủ ý trọng tâm', score: c2, max: 3, comment: wc >= 140 ? 'Độ sâu nội dung tương đối đầy đủ.' : 'Bài còn khá ngắn, nên triển khai thêm chi tiết.' },
+        { name: 'Lập luận & dẫn chứng', score: c3, max: 2, comment: 'Nên bổ sung thêm ví dụ thực tế hoặc công thức minh họa để ghi điểm tối đa.' },
+        { name: 'Trình bày & vận dụng', score: c4, max: 1, comment: paragraphs >= 3 ? 'Chia đoạn rõ ràng, dễ theo dõi.' : 'Nên tách thành các ý/đoạn rõ ràng hơn.' },
+      ],
+      strengths: [
+        wc >= 100 ? `Dung lượng bài viết tốt (${wc} từ).` : 'Đã đi thẳng vào trọng tâm câu hỏi.',
+        matchedTerms.length ? `Có sử dụng các thuật ngữ chính xác: ${matchedTerms.slice(0, 5).join(', ')}.` : 'Trình bày câu chữ rõ ràng.',
+      ],
+      weaknesses: [
+        wc < 120 ? 'Bài làm còn ngắn so với yêu cầu một bài tự luận hoàn chỉnh.' : 'Cần kiểm tra lại chiều sâu dẫn chứng ở từng luận điểm.',
+        'Chế độ cục bộ chỉ ước lượng dựa trên cấu trúc & từ khóa (chưa kiểm chứng logic sâu như AI thật).',
+      ],
+      suggestions: [
+        'Chia bài làm rõ theo từng ý của đề (Mở ý -> Giải thích -> Ví dụ -> Kết luận).',
+        'Cấu hình DEEPSEEK_API_KEY, GROQ_API_KEY hoặc GEMINI_API_KEY để AI chấm chính xác từng luận điểm và viết bài mẫu.',
+      ],
+      modelAnswer: (anaData?.knowledge || []).length
+        ? 'Các ý chính cần có trong bài mẫu:\n' + anaData.knowledge.slice(0, 5).map((k, i) => `${i + 1}. ${k}`).join('\n')
+        : 'Hãy đảm bảo bài làm có đủ 3 phần: (1) Định nghĩa/bản chất, (2) Phân tích các ý chính kèm ví dụ, (3) Kết luận/vận dụng.',
+    }),
+  };
+}
+
+async function callEssayGraderAI({ prompt, rubric, answerText, imageDataUrl, subject, lesson, anaData }) {
+  const ctx = [];
+  if (subject) ctx.push(`Môn học: ${subject.name} (Mục tiêu điểm của học sinh: ${subject.aim_score || 8}/10)`);
+  if (lesson) {
+    ctx.push(`Bài học tham chiếu: ${lesson.title}`);
+    if (lesson.content) ctx.push(`Trích đoạn giáo trình gốc để đối chiếu độ chính xác:\n${String(lesson.content).slice(0, 6500)}`);
+  }
+  if (anaData?.knowledge?.length) {
+    ctx.push('Kiến thức trọng tâm của bài:\n- ' + anaData.knowledge.slice(0, 8).join('\n- '));
+  }
+
+  const sys =
+    'Bạn là giám khảo chấm thi tự luận công tâm, chi tiết và giàu tính sư phạm. ' +
+    'Hãy chấm bài tự luận của học sinh trên thang điểm 10 (có thể lẻ 0.25 hoặc 0.5) dựa trên đề bài, tiêu chí chấm và kiến thức chuẩn. ' +
+    'Luôn trả về CHÍNH XÁC một JSON hợp lệ bằng tiếng Việt, không kèm văn bản nào ngoài JSON.';
+
+  const usr =
+    `--- ĐỀ BÀI TỰ LUẬN ---\n${prompt}\n\n` +
+    (rubric ? `--- TIÊU CHÍ / BIỂU ĐIỂM THAM KHẢO ---\n${rubric}\n\n` : '') +
+    (ctx.length ? `--- NGỮ CẢNH BÀI HỌC ---\n${ctx.join('\n\n')}\n\n` : '') +
+    `--- BÀI LÀM CỦA HỌC SINH ---\n` +
+    (answerText ? answerText : '(Học sinh nộp ảnh chụp bài làm đính kèm — hãy đọc kỹ nội dung trong ảnh trước khi chấm.)') +
+    (answerText && imageDataUrl ? '\n\n(Ngoài văn bản trên, học sinh còn đính kèm ảnh bài làm — hãy chấm tổng hợp cả hai.)' : '') +
+    `\n\nTrả về JSON gồm các trường:\n` +
+    `- score: số điểm đạt được (0 đến 10, khớp tổng điểm các tiêu chí)\n` +
+    `- maxScore: 10\n` +
+    `- gradeLabel: xếp loại ngắn ("Xuất sắc" | "Giỏi" | "Khá" | "Trung bình" | "Cần cố gắng")\n` +
+    `- summary: 2-3 câu nhận xét tổng quan công tâm\n` +
+    `- extractedText: ${imageDataUrl ? 'tóm tắt nội dung chính đọc được từ ảnh bài làm' : 'chuỗi rỗng ""'}\n` +
+    `- criteria: mảng 4 tiêu chí {name, score, max, comment} có tổng max = 10 (ví dụ: Độ chính xác kiến thức /4, Đầy đủ ý trọng tâm /3, Lập luận & dẫn chứng /2, Trình bày & vận dụng /1)\n` +
+    `- strengths: mảng 2-4 điểm mạnh cụ thể trong bài làm\n` +
+    `- weaknesses: mảng 2-4 lỗi sai hoặc ý còn thiếu cần khắc phục\n` +
+    `- suggestions: mảng 2-4 gợi ý hành động cụ thể để đạt điểm mục tiêu\n` +
+    `- modelAnswer: bài làm mẫu chuẩn, súc tích, dễ học theo để đạt 9.5–10 điểm.`;
+
+  const res = await callJsonAI(sys, usr, { imageDataUrl, maxTokens: 2800 });
+  if (res?.parsed) {
+    return { grade: normalizeEssayGrade(res.parsed), engine: res.engine };
+  }
+  return localGradeEssay({ prompt, answerText, imageDataUrl, anaData, lesson });
+}
+
 // ---------------- HTTP (chay ca local Node.js lan Vercel Serverless) ----------------
 async function readJsonBody(req) {
   if (req.body !== undefined && req.body !== null) {
@@ -2083,6 +2646,10 @@ async function handler(req, res) {
       'tutor': (req, user, body) => req.method === 'POST' ? api.askTutor(req, user, body)
         : req.method === 'DELETE' ? api.clearTutorMessages(req, user)
         : api.listTutorMessages(req, user),
+      'essays': (req, user, body, id) => p.length === 1 ? api.listEssays(req, user)
+        : p[1] === 'generate' ? api.generateEssayPrompt(req, user, body)
+        : p[1] === 'grade' ? api.gradeEssay(req, user, body)
+        : (req.method === 'DELETE' ? api.deleteEssay(req, user, id) : null),
     };
     let fn = handlers[p[0]];
     if (!fn) { res.writeHead(404); return res.end(JSON.stringify({ ok: false, status: 404, error: 'API không tồn tại: ' + pathname })); }

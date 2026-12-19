@@ -104,6 +104,22 @@ function initSqlite(d) {
       daily_goal_min INTEGER NOT NULL DEFAULT 120,
       updated_at TEXT DEFAULT (datetime('now'))
     );
+    CREATE TABLE IF NOT EXISTS essay_submissions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      subject_id INTEGER,
+      lesson_id INTEGER,
+      prompt TEXT NOT NULL,
+      rubric TEXT,
+      answer_text TEXT,
+      file_name TEXT,
+      submission_mode TEXT NOT NULL DEFAULT 'editor',
+      score REAL,
+      max_score REAL NOT NULL DEFAULT 10,
+      grade_json TEXT NOT NULL,
+      engine TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
   `);
 }
 
@@ -180,6 +196,22 @@ async function initPg(client) {
       daily_goal_min INTEGER NOT NULL DEFAULT 120,
       updated_at TIMESTAMP DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS essay_submissions (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      subject_id INTEGER,
+      lesson_id INTEGER,
+      prompt TEXT NOT NULL,
+      rubric TEXT,
+      answer_text TEXT,
+      file_name TEXT,
+      submission_mode TEXT NOT NULL DEFAULT 'editor',
+      score REAL,
+      max_score REAL NOT NULL DEFAULT 10,
+      grade_json TEXT NOT NULL,
+      engine TEXT,
+      created_at TIMESTAMP DEFAULT NOW()
+    );
   `);
 }
 
@@ -255,7 +287,7 @@ module.exports = {
     let pgSql = toPgSql(sql);
     // Chi them RETURNING id neu bang co cot id (sessions thi khong co — PK la token)
     const tbl = (pgSql.match(/^\s*INSERT INTO (\w+)/i) || [])[1] || '';
-    if (['users', 'subjects', 'lessons', 'analyses', 'points', 'reminders', 'stage_progress', 'study_sessions', 'flashcards', 'tutor_messages'].includes(tbl.toLowerCase())
+    if (['users', 'subjects', 'lessons', 'analyses', 'points', 'reminders', 'stage_progress', 'study_sessions', 'flashcards', 'tutor_messages', 'essay_submissions'].includes(tbl.toLowerCase())
         && !pgSql.toLowerCase().includes('returning'))
       pgSql += ' RETURNING id';
     const r = await pgQueryRetry(pgSql, params);

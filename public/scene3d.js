@@ -91,6 +91,7 @@
     auth:   { x: -2.45, y: 1.28, z: -0.45, scale: 0.78, accent: 0x14e2c6, sec: 0x38bdf8 },
     dash:   { x: 3.45,  y: 0.45, z: -3.4,  scale: 1.12, accent: 0x14e2c6, sec: 0x38bdf8 },
     agent:  { x: 3.2,   y: 0.2,  z: -3.0,  scale: 1.18, accent: 0x0ea5e9, sec: 0x14e2c6 },
+    essay:  { x: -2.9,  y: 0.25, z: -2.8,  scale: 1.15, accent: 0xa78bfa, sec: 0x14e2c6 },
     cards:  { x: -3.1,  y: 0.15, z: -2.9,  scale: 1.14, accent: 0x38bdf8, sec: 0xfbbf24 },
     sched:  { x: -3.3,  y: 0.35, z: -3.3,  scale: 1.08, accent: 0xfbbf24, sec: 0xfb7185 },
     stages: { x: 2.8,   y: -0.05, z: -2.5, scale: 1.16, accent: 0xfbbf24, sec: 0x14e2c6 },

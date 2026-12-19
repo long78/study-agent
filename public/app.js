@@ -251,6 +251,7 @@
       if ($('scrMain')?.classList.contains('on')) $('timer')?.classList.remove('hide');
     }
 
+    if (tab === 'essay') loadEssays();
     if (tab === 'cards') loadFlashcards();
     if (tab === 'sched') loadSchedule();
     if (tab === 'stages') loadStages();
@@ -342,6 +343,18 @@
       $('tutorLessonSel').innerHTML = '<option value="">Ngữ cảnh chung (không gắn bài cụ thể)</option>' +
         lessons.map((l) => `<option value="${l.id}" data-sub="${l.subject_id}">${esc(l.title)} — ${esc(l.sname)}</option>`).join('');
       if (cur) $('tutorLessonSel').value = cur;
+    }
+    if ($('esSubSel')) {
+      const curS = $('esSubSel').value;
+      $('esSubSel').innerHTML = '<option value="">Không gắn môn cụ thể</option>' +
+        subs.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+      if (curS) $('esSubSel').value = curS;
+    }
+    if ($('esLessonSel')) {
+      const curL = $('esLessonSel').value;
+      $('esLessonSel').innerHTML = '<option value="">Không gắn bài học cụ thể</option>' +
+        lessons.map((l) => `<option value="${l.id}" data-sub="${l.subject_id}">${esc(l.title)} — ${esc(l.sname)}</option>`).join('');
+      if (curL) $('esLessonSel').value = curL;
     }
   }
 
@@ -1039,6 +1052,16 @@
             </div>
           </div>`).join('')
       : '<p style="color:var(--ink-sub)">Chưa có lộ trình đề xuất.</p>';
+
+    const pracEssayBtn = $('btnPracToEssay');
+    if (pracEssayBtn) {
+      pracEssayBtn.onclick = () => {
+        const defaultPrompt = (d.practice || []).length
+          ? (d.practice || []).map((p, idx) => `${idx + 1}. ${p}`).join('\n')
+          : `Trình bày và phân tích các kiến thức trọng tâm của bài "${v('agTitle') || 'hiện tại'}".`;
+        openEssayWithContext({ lessonId, prompt: defaultPrompt });
+      };
+    }
 
     $('bPrac').onclick = async () => {
       try {
@@ -1917,10 +1940,13 @@
         <div class="unit-section-label" style="color:var(--amber)"><span>◈</span><span>Nhiệm vụ vận dụng</span></div>
         <div class="unit-drill-card">
           <p>${esc(unit.drill || 'Tổng kết các ý chính và áp dụng vào ví dụ thực tế.')}</p>
-          <label class="unit-drill-check">
-            <input type="checkbox" id="smDrillCheck" ${stageModalState.drillChecked ? 'checked' : ''}>
-            <span>Tôi đã nắm kiến thức và hoàn thành phần vận dụng của bài này</span>
-          </label>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px">
+            <label class="unit-drill-check" style="margin:0">
+              <input type="checkbox" id="smDrillCheck" ${stageModalState.drillChecked ? 'checked' : ''}>
+              <span>Tôi đã nắm kiến thức và hoàn thành phần vận dụng của bài này</span>
+            </label>
+            <button type="button" class="btn btn-ghost btn-xs" id="smOpenEssayBtn">✎ Viết tự luận &amp; AI chấm →</button>
+          </div>
         </div>
       </div>
 
@@ -1973,6 +1999,14 @@
       drillCb.onchange = () => {
         stageModalState.drillChecked = drillCb.checked;
         updateStageModalFooter(course, ch, unit);
+      };
+    }
+    const smEssayBtn = $('smOpenEssayBtn');
+    if (smEssayBtn) {
+      smEssayBtn.onclick = () => {
+        const promptText = `[${ch.title} — ${unit.title}]\n${unit.drill || 'Trình bày các ý chính và ví dụ minh họa của bài học này.'}`;
+        closeStageModal();
+        openEssayWithContext({ lessonId: course.lessonId, subjectId: course.subjectId, prompt: promptText });
       };
     }
 
@@ -2941,6 +2975,7 @@ ORDER BY tong_gio_hoc DESC;`;
     const base = [
       { group: 'Điều hướng', title: 'Môn học & Tổng quan', sub: 'Xem danh sách môn học, KPI & mục tiêu', run: () => showTab('dash') },
       { group: 'Điều hướng', title: 'AI Agent Studio', sub: 'Phân tích PDF, Word hoặc ghi chú bằng AI', run: () => showTab('agent') },
+      { group: 'Điều hướng', title: 'Phòng luyện Tự luận & AI Chấm bài', sub: 'Làm bài trực tiếp, nộp file hoặc ảnh chụp cho AI chấm điểm', run: () => showTab('essay') },
       { group: 'Điều hướng', title: 'Thẻ nhớ (Flashcards SM-2)', sub: 'Ôn lặp lại ngắt quãng & tạo thẻ từ AI', run: () => showTab('cards') },
       { group: 'Điều hướng', title: 'Bản đồ màn chơi', sub: 'Chinh phục từng chương nhận +50 XP', run: () => showTab('stages') },
       { group: 'Điều hướng', title: 'Lịch thi & Nhắc nhở', sub: 'Đếm ngược kỳ thi & deadline ôn tập', run: () => showTab('sched') },
@@ -3093,6 +3128,7 @@ ORDER BY tong_gio_hoc DESC;`;
     showTab('focus');
   });
   $('qaOpenCards')?.addEventListener('click', () => showTab('cards'));
+  $('qaOpenEssay')?.addEventListener('click', () => showTab('essay'));
   $('qaOpenTutor')?.addEventListener('click', openTutorDrawer);
   $('qaOpenAnalytics')?.addEventListener('click', () => showTab('prog'));
 
@@ -3133,6 +3169,625 @@ ORDER BY tong_gio_hoc DESC;`;
       $('tToggle')?.click();
     }
   });
+
+  /* ---------------- PRO MAX: ESSAY STUDIO & AI GRADER ---------------- */
+  const ESSAY_DRAFT_KEY = 'studyagent_essay_draft_v1';
+  let esActiveMode = 'editor'; // 'editor' | 'upload'
+  let esAttached = null; // { name, kind: 'text'|'image', text?, imageDataUrl? }
+  let esHistoryItems = [];
+  let esTimerSec = 25 * 60;
+  let esTimerTotal = 25 * 60;
+  let esTimerId = null;
+
+  async function extractTextFromDocFile(file) {
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (ext === 'txt' || ext === 'md') {
+      return await file.text();
+    }
+    if (ext === 'pdf' && window.pdfjsLib) {
+      const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+      let text = '';
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        text += content.items.map((it) => it.str).join(' ') + '\n';
+      }
+      return text.trim();
+    }
+    if (ext === 'docx' && window.mammoth) {
+      const res = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+      return String(res.value || '').trim();
+    }
+    throw new Error('Định dạng chưa hỗ trợ. Hãy chọn .txt, .md, .pdf hoặc .docx');
+  }
+
+  function compressImageToDataUrl(file, maxWidth = 1600, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Không đọc được ảnh.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('File ảnh không hợp lệ.'));
+        img.onload = () => {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxWidth) {
+            h = Math.round((h * maxWidth) / w);
+            w = maxWidth;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function setEssayMode(mode) {
+    esActiveMode = mode === 'upload' ? 'upload' : 'editor';
+    $('esTabEditor')?.classList.toggle('on', esActiveMode === 'editor');
+    $('esTabUpload')?.classList.toggle('on', esActiveMode === 'upload');
+    $('esTabEditor')?.setAttribute('aria-selected', String(esActiveMode === 'editor'));
+    $('esTabUpload')?.setAttribute('aria-selected', String(esActiveMode === 'upload'));
+    $('esPanelEditor')?.classList.toggle('hide', esActiveMode !== 'editor');
+    $('esPanelUpload')?.classList.toggle('hide', esActiveMode !== 'upload');
+  }
+
+  $('esTabEditor')?.addEventListener('click', () => setEssayMode('editor'));
+  $('esTabUpload')?.addEventListener('click', () => setEssayMode('upload'));
+
+  function updateEssayWordCount() {
+    const txt = $('esAnswer')?.value || '';
+    const words = txt.trim() ? txt.trim().split(/\s+/).length : 0;
+    if ($('esWordCount')) {
+      $('esWordCount').textContent = `${words.toLocaleString('vi-VN')} từ · ${txt.length.toLocaleString('vi-VN')} ký tự`;
+    }
+  }
+
+  function saveEssayDraft() {
+    try {
+      localStorage.setItem(ESSAY_DRAFT_KEY, JSON.stringify({
+        prompt: $('esPrompt')?.value || '',
+        rubric: $('esRubric')?.value || '',
+        answer: $('esAnswer')?.value || '',
+      }));
+      if ($('esDraftState')) $('esDraftState').textContent = 'Đã lưu nháp cục bộ';
+    } catch {}
+  }
+
+  function restoreEssayDraft() {
+    try {
+      const raw = localStorage.getItem(ESSAY_DRAFT_KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if ($('esPrompt') && !$('esPrompt').value && d.prompt) $('esPrompt').value = d.prompt;
+      if ($('esRubric') && !$('esRubric').value && d.rubric) $('esRubric').value = d.rubric;
+      if ($('esAnswer') && !$('esAnswer').value && d.answer) $('esAnswer').value = d.answer;
+      updateEssayWordCount();
+    } catch {}
+  }
+
+  ['esPrompt', 'esRubric', 'esAnswer'].forEach((id) => {
+    $(id)?.addEventListener('input', () => {
+      if (id === 'esAnswer') updateEssayWordCount();
+      saveEssayDraft();
+    });
+  });
+
+  $('btnEsOutline')?.addEventListener('click', () => {
+    const el = $('esAnswer');
+    if (!el) return;
+    const tpl =
+      '1. Mở bài / Đặt vấn đề:\n- Nêu khái niệm trọng tâm và phạm vi trả lời.\n\n' +
+      '2. Thân bài / Phân tích chi tiết:\n- Ý chính 1: …\n- Ý chính 2: …\n- Ví dụ / Dẫn chứng minh họa: …\n\n' +
+      '3. Kết luận / Vận dụng:\n- Tóm tắt lại giá trị cốt lõi và bài học rút ra.\n';
+    el.value = el.value.trim() ? el.value.trim() + '\n\n' + tpl : tpl;
+    updateEssayWordCount();
+    saveEssayDraft();
+    el.focus();
+  });
+
+  $('btnEsClearAnswer')?.addEventListener('click', () => {
+    if ($('esAnswer')) $('esAnswer').value = '';
+    updateEssayWordCount();
+    saveEssayDraft();
+  });
+
+  $('btnEsNewBlank')?.addEventListener('click', () => {
+    if ($('esPrompt')) $('esPrompt').value = '';
+    if ($('esRubric')) $('esRubric').value = '';
+    if ($('esAnswer')) $('esAnswer').value = '';
+    clearEssayAttachment();
+    $('esResultCard')?.classList.add('hide');
+    updateEssayWordCount();
+    saveEssayDraft();
+    msg('esMsg', '', true);
+    $('esPrompt')?.focus();
+  });
+
+  // Mini Exam Timer
+  function paintEssayTimer() {
+    const el = $('esTimerClock');
+    if (!el) return;
+    const m = Math.floor(Math.max(0, esTimerSec) / 60);
+    const s = Math.max(0, esTimerSec) % 60;
+    el.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    el.style.color = esTimerSec <= 60 ? 'var(--coral)' : 'var(--accent)';
+  }
+
+  function stopEssayTimer() {
+    if (esTimerId) {
+      clearInterval(esTimerId);
+      esTimerId = null;
+    }
+    if ($('btnEsTimerToggle')) $('btnEsTimerToggle').textContent = 'Bắt đầu giờ';
+  }
+
+  $('btnEsTimerToggle')?.addEventListener('click', () => {
+    if (esTimerId) {
+      stopEssayTimer();
+      return;
+    }
+    if (esTimerSec <= 0) esTimerSec = esTimerTotal;
+    $('btnEsTimerToggle').textContent = 'Tạm dừng';
+    esTimerId = setInterval(() => {
+      esTimerSec -= 1;
+      paintEssayTimer();
+      if (esTimerSec <= 0) {
+        stopEssayTimer();
+        toast('⏰ Hết giờ làm bài tự luận! Hãy bấm Nộp bài để AI chấm điểm.');
+      }
+    }, 1000);
+  });
+
+  $('btnEsTimerReset')?.addEventListener('click', () => {
+    stopEssayTimer();
+    const mins = Number($('esTimerPreset')?.value) || 25;
+    esTimerTotal = mins * 60;
+    esTimerSec = esTimerTotal;
+    paintEssayTimer();
+  });
+
+  $('esTimerPreset')?.addEventListener('change', () => {
+    stopEssayTimer();
+    const mins = Number($('esTimerPreset').value) || 25;
+    esTimerTotal = mins * 60;
+    esTimerSec = esTimerTotal;
+    paintEssayTimer();
+  });
+
+  // Quick drills from selected lesson
+  async function loadQuickDrillsForLesson(lessonId) {
+    const box = $('esQuickDrills');
+    if (!box) return;
+    if (!lessonId) {
+      box.classList.add('hide');
+      box.innerHTML = '';
+      return;
+    }
+    try {
+      const ana = await api(`lessons/${lessonId}/analysis`);
+      if (!ana) {
+        box.classList.add('hide');
+        return;
+      }
+      const prompts = [];
+      (ana.practice || []).forEach((p) => prompts.push(String(p)));
+      (ana.chapters || []).forEach((ch) => {
+        (ch.drills || []).slice(0, 2).forEach((dr) => prompts.push(`[${ch.title}] ${dr}`));
+      });
+      if (!prompts.length) {
+        box.classList.add('hide');
+        return;
+      }
+      box.innerHTML = '<span style="font-size:12px;color:var(--ink-muted);align-self:center;margin-right:4px">Gợi ý nhanh từ bài học:</span>' +
+        prompts.slice(0, 6).map((p, idx) =>
+          `<button type="button" class="es-drill-chip" data-esdrill="${idx}">${esc(p.length > 68 ? p.slice(0, 68) + '…' : p)}</button>`
+        ).join('');
+      box.classList.remove('hide');
+      box.querySelectorAll('[data-esdrill]').forEach((btn) => {
+        btn.onclick = () => {
+          const picked = prompts[Number(btn.dataset.esdrill)];
+          if ($('esPrompt')) $('esPrompt').value = picked;
+          saveEssayDraft();
+          toast('Đã nạp đề tự luận từ bài học!');
+        };
+      });
+    } catch {
+      box.classList.add('hide');
+    }
+  }
+
+  $('esLessonSel')?.addEventListener('change', () => {
+    const opt = $('esLessonSel').selectedOptions[0];
+    const subId = opt?.dataset?.sub;
+    if (subId && $('esSubSel')) $('esSubSel').value = subId;
+    loadQuickDrillsForLesson(Number($('esLessonSel').value) || 0);
+  });
+
+  function openEssayWithContext({ lessonId, subjectId, prompt } = {}) {
+    showTab('essay');
+    if (subjectId && $('esSubSel')) $('esSubSel').value = String(subjectId);
+    if (lessonId && $('esLessonSel')) {
+      $('esLessonSel').value = String(lessonId);
+      const opt = $('esLessonSel').selectedOptions[0];
+      if (opt?.dataset?.sub && $('esSubSel')) $('esSubSel').value = opt.dataset.sub;
+      loadQuickDrillsForLesson(Number(lessonId));
+    }
+    if (prompt && $('esPrompt')) {
+      $('esPrompt').value = prompt;
+      saveEssayDraft();
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // Upload prompt file
+  $('esPromptFile')?.addEventListener('change', async (ev) => {
+    const f = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!f) return;
+    try {
+      const txt = await extractTextFromDocFile(f);
+      if (!txt) return toast('Không trích xuất được chữ từ file đề này.');
+      if ($('esPrompt')) $('esPrompt').value = txt.slice(0, 4000);
+      saveEssayDraft();
+      toast(`Đã nạp đề bài từ "${f.name}"`);
+    } catch (err) {
+      toast('Lỗi đọc file đề: ' + err.message, { tone: 'err' });
+    }
+  });
+
+  // AI Generate Essay Prompt
+  $('btnEsGenPrompt')?.addEventListener('click', async () => {
+    const btn = $('btnEsGenPrompt');
+    setLoading(btn, true, 'AI đang ra đề…');
+    try {
+      const res = await api('essays/generate', {
+        body: {
+          subject_id: Number($('esSubSel')?.value) || null,
+          lesson_id: Number($('esLessonSel')?.value) || null,
+          difficulty: $('esDiffSel')?.value || 'medium',
+        },
+      });
+      if ($('esPrompt')) $('esPrompt').value = (res.title ? `${res.title}\n\n` : '') + (res.prompt || '');
+      if ($('esRubric') && Array.isArray(res.rubric) && res.rubric.length) {
+        $('esRubric').value = res.rubric.map((r) => `- ${r.name} (${r.max}đ): ${r.desc || ''}`).join('\n');
+        if ($('esRubricDetails')) $('esRubricDetails').open = true;
+      }
+      if (res.suggestedMinutes && $('esTimerPreset')) {
+        const opts = [15, 25, 45, 60, 90];
+        const closest = opts.reduce((a, b) => (Math.abs(b - res.suggestedMinutes) < Math.abs(a - res.suggestedMinutes) ? b : a), 25);
+        $('esTimerPreset').value = String(closest);
+        stopEssayTimer();
+        esTimerTotal = closest * 60;
+        esTimerSec = esTimerTotal;
+        paintEssayTimer();
+      }
+      saveEssayDraft();
+      window.Scene3D?.pulse(0xa78bfa);
+      toast(`AI đã tạo đề tự luận (${(res.engine || 'AI').toUpperCase()})!`);
+    } catch (err) {
+      toast('Không tạo được đề: ' + err.message, { tone: 'err' });
+    } finally {
+      setLoading(btn, false);
+    }
+  });
+
+  // Attachment handling (File PDF/DOCX/TXT/MD or Handwritten Image)
+  function clearEssayAttachment() {
+    esAttached = null;
+    if ($('esDropTitle')) $('esDropTitle').textContent = 'Kéo thả bài làm hoặc chọn file từ máy';
+    $('btnEsRemoveFile')?.classList.add('hide');
+    if ($('esFilePreview')) {
+      $('esFilePreview').classList.add('hide');
+      $('esFilePreview').innerHTML = '';
+    }
+    if ($('esAttachBadge')) {
+      $('esAttachBadge').classList.add('hide');
+      $('esAttachBadge').textContent = '';
+    }
+  }
+
+  $('btnEsRemoveFile')?.addEventListener('click', clearEssayAttachment);
+
+  async function handleEssayAnswerFile(file) {
+    if (!file) return;
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const isImage = ['png', 'jpg', 'jpeg', 'webp'].includes(ext) || (file.type || '').startsWith('image/');
+    try {
+      msg('esMsg', 'Đang đọc file bài làm…', true);
+      if (isImage) {
+        const dataUrl = await compressImageToDataUrl(file);
+        esAttached = { name: file.name, kind: 'image', imageDataUrl: dataUrl };
+        $('esFilePreview').innerHTML =
+          `<div class="es-file-preview-head"><strong>🖼 ${esc(file.name)}</strong><span class="badge badge-mcq">Ảnh viết tay · AI Vision</span></div>` +
+          `<img src="${dataUrl}" alt="Xem trước ảnh bài làm">`;
+      } else {
+        const text = await extractTextFromDocFile(file);
+        if (!text) return msg('esMsg', 'Không trích xuất được chữ từ tệp này (nếu là PDF scan ảnh, hãy chụp ảnh PNG/JPG rồi tải lên).');
+        esAttached = { name: file.name, kind: 'text', text };
+        const wc = text.split(/\s+/).filter(Boolean).length;
+        $('esFilePreview').innerHTML =
+          `<div class="es-file-preview-head"><strong>📄 ${esc(file.name)}</strong><span class="badge badge-ok mono">${wc.toLocaleString('vi-VN')} từ</span></div>` +
+          `<pre>${esc(text.slice(0, 2400))}${text.length > 2400 ? '\n… (sẽ gửi đủ 100% nội dung khi chấm)' : ''}</pre>`;
+      }
+      $('esDropTitle').textContent = `Đã đính kèm: ${file.name}`;
+      $('btnEsRemoveFile')?.classList.remove('hide');
+      $('esFilePreview')?.classList.remove('hide');
+      if ($('esAttachBadge')) {
+        $('esAttachBadge').textContent = `📎 ${file.name}`;
+        $('esAttachBadge').classList.remove('hide');
+      }
+      msg('esMsg', `Đã nạp "${file.name}" — sẵn sàng nộp cho AI chấm!`, true);
+      window.Scene3D?.pulse(0x38bdf8);
+    } catch (err) {
+      msg('esMsg', 'Lỗi đọc file: ' + err.message);
+    }
+  }
+
+  $('esAnswerFile')?.addEventListener('change', async (ev) => {
+    const f = ev.target.files?.[0];
+    ev.target.value = '';
+    if (f) await handleEssayAnswerFile(f);
+  });
+
+  const esDz = $('esDropzone');
+  if (esDz) {
+    ['dragenter', 'dragover'].forEach((evt) => {
+      esDz.addEventListener(evt, (e) => { e.preventDefault(); esDz.classList.add('dragover'); });
+    });
+    ['dragleave', 'drop'].forEach((evt) => {
+      esDz.addEventListener(evt, (e) => { e.preventDefault(); esDz.classList.remove('dragover'); });
+    });
+    esDz.addEventListener('drop', (e) => {
+      const f = e.dataTransfer?.files?.[0];
+      if (f) handleEssayAnswerFile(f);
+    });
+  }
+
+  // Render Grading Result
+  function renderEssayGrade(grade, meta = {}) {
+    const card = $('esResultCard');
+    if (!card || !grade) return;
+    card.classList.remove('hide');
+
+    const score = Number(grade.score) || 0;
+    const maxScore = Number(grade.maxScore) || 10;
+    const pct = Math.max(0, Math.min(1, score / maxScore));
+    const circ = 314.16;
+    if ($('esScoreRing')) {
+      $('esScoreRing').style.strokeDashoffset = String(circ * (1 - pct));
+    }
+    if ($('esScoreVal')) $('esScoreVal').textContent = score.toFixed(1);
+    if ($('esGradeLabel')) $('esGradeLabel').textContent = grade.gradeLabel || 'Đã chấm';
+    if ($('esResultEngine')) $('esResultEngine').textContent = 'AI: ' + String(meta.engine || 'AI').toUpperCase();
+    if ($('esSummaryText')) $('esSummaryText').textContent = grade.summary || '';
+
+    const xpBadge = $('esXpBadge');
+    if (xpBadge) {
+      if (meta.xpEarned) {
+        xpBadge.textContent = `+${meta.xpEarned} XP`;
+        xpBadge.classList.remove('hide');
+      } else {
+        xpBadge.classList.add('hide');
+      }
+    }
+
+    const extBox = $('esExtractedBox');
+    if (extBox) {
+      if (grade.extractedText) {
+        extBox.innerHTML = `<strong>Nội dung AI đọc được từ ảnh bài làm:</strong><br>${esc(grade.extractedText)}`;
+        extBox.classList.remove('hide');
+      } else {
+        extBox.classList.add('hide');
+      }
+    }
+
+    const critEl = $('esCriteriaList');
+    if (critEl) {
+      critEl.innerHTML = (grade.criteria || []).map((c) => {
+        const cPct = c.max > 0 ? Math.min(100, Math.round((c.score / c.max) * 100)) : 0;
+        return `
+          <div class="es-crit-card">
+            <div class="es-crit-top">
+              <span>${esc(c.name)}</span>
+              <span class="mono" style="color:var(--accent)">${Number(c.score).toFixed(2).replace(/\.00$/, '')} / ${Number(c.max).toFixed(2).replace(/\.00$/, '')}</span>
+            </div>
+            <div class="es-crit-bar"><i style="width:${cPct}%"></i></div>
+            <p>${esc(c.comment || '')}</p>
+          </div>`;
+      }).join('');
+    }
+
+    const renderList = (id, arr, bullet, cls = '') => {
+      const el = $(id);
+      if (!el) return;
+      el.innerHTML = (arr && arr.length)
+        ? arr.map((x) => `<li><span class="list-bullet ${cls}">${bullet}</span><span>${esc(x)}</span></li>`).join('')
+        : `<li><span class="list-bullet ${cls}">•</span><span>Không có mục nào.</span></li>`;
+    };
+    renderList('esStrengths', grade.strengths, '✓', 'emerald');
+    renderList('esWeaknesses', grade.weaknesses, '!', 'coral');
+    renderList('esSuggestions', grade.suggestions, '✦', 'sky');
+
+    const modelWrap = $('esModelWrap');
+    const modelBody = $('esModelAnswer');
+    const toggleBtn = $('btnEsToggleModel');
+    if (modelWrap && modelBody) {
+      if (grade.modelAnswer) {
+        modelWrap.classList.remove('hide');
+        modelBody.textContent = grade.modelAnswer;
+        modelBody.classList.remove('hide');
+        if (toggleBtn) toggleBtn.textContent = 'Ẩn bài mẫu';
+      } else {
+        modelWrap.classList.add('hide');
+      }
+    }
+
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  $('btnEsToggleModel')?.addEventListener('click', () => {
+    const body = $('esModelAnswer');
+    const btn = $('btnEsToggleModel');
+    if (!body || !btn) return;
+    const hidden = body.classList.toggle('hide');
+    btn.textContent = hidden ? 'Hiện bài mẫu' : 'Ẩn bài mẫu';
+  });
+
+  $('btnEsRetry')?.addEventListener('click', () => {
+    setEssayMode('editor');
+    $('esAnswer')?.focus();
+    $('esAnswer')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    toast('Hãy chỉnh sửa bài làm theo gợi ý của AI rồi nộp chấm lại nhé!');
+  });
+
+  // Submit Essay for AI Grading
+  $('btnEsGrade')?.addEventListener('click', async () => {
+    const prompt = ($('esPrompt')?.value || '').trim();
+    const rubric = ($('esRubric')?.value || '').trim();
+    const typedAnswer = ($('esAnswer')?.value || '').trim();
+    const fileText = esAttached?.kind === 'text' ? (esAttached.text || '').trim() : '';
+    const imageDataUrl = esAttached?.kind === 'image' ? esAttached.imageDataUrl : null;
+
+    if (!prompt) {
+      msg('esMsg', 'Hãy nhập hoặc chọn đề bài tự luận ở Bước 1 trước.');
+      return $('esPrompt')?.focus();
+    }
+    if (!typedAnswer && !fileText && !imageDataUrl) {
+      msg('esMsg', 'Hãy viết bài làm trực tiếp hoặc tải file / ảnh bài làm lên trước khi chấm.');
+      return;
+    }
+
+    const combinedText = [typedAnswer, fileText].filter(Boolean).join('\n\n--- NỘI DUNG TỪ FILE ĐÍNH KÈM ---\n\n');
+    let submissionMode = 'editor';
+    if (imageDataUrl && typedAnswer) submissionMode = 'hybrid';
+    else if (imageDataUrl) submissionMode = 'image';
+    else if (fileText && typedAnswer) submissionMode = 'hybrid';
+    else if (fileText) submissionMode = 'file';
+
+    stopEssayTimer();
+    const btn = $('btnEsGrade');
+    setLoading(btn, true, 'AI đang chấm bài…');
+    $('esLoader')?.classList.remove('hide');
+    msg('esMsg', '', true);
+
+    try {
+      const res = await api('essays/grade', {
+        body: {
+          subject_id: Number($('esSubSel')?.value) || null,
+          lesson_id: Number($('esLessonSel')?.value) || null,
+          prompt,
+          rubric,
+          answer_text: combinedText,
+          file_name: esAttached?.name || null,
+          submission_mode: submissionMode,
+          image_data_url: imageDataUrl,
+        },
+      });
+      renderEssayGrade(res.grade, { engine: res.engine, xpEarned: res.xpEarned });
+      if (res.totalPoints != null) animateNumber($('hudPts'), res.totalPoints);
+      if ((res.score || 0) >= 8) window.Scene3D?.celebrate(28);
+      else window.Scene3D?.pulse(0x14e2c6);
+      toast(`AI đã chấm xong: ${Number(res.score).toFixed(1)}/10 (+${res.xpEarned} XP)!`);
+      loadEssays();
+      refreshAll();
+    } catch (err) {
+      msg('esMsg', 'Lỗi chấm bài: ' + err.message);
+      toast('Lỗi chấm bài: ' + err.message, { tone: 'err' });
+    } finally {
+      $('esLoader')?.classList.add('hide');
+      setLoading(btn, false);
+    }
+  });
+
+  // Load Essay History
+  async function loadEssays() {
+    restoreEssayDraft();
+    paintEssayTimer();
+    try {
+      const data = await api('essays');
+      esHistoryItems = data.items || [];
+      const st = data.stats || { count: 0, avgScore: 0, bestScore: 0 };
+      if ($('esStatCount')) $('esStatCount').textContent = String(st.count);
+      if ($('esStatAvg')) $('esStatAvg').textContent = st.count ? Number(st.avgScore).toFixed(1) : '—';
+      if ($('esStatBest')) $('esStatBest').textContent = st.count ? Number(st.bestScore).toFixed(1) : '—';
+      if ($('esHistBadge')) $('esHistBadge').textContent = `${st.count} bài`;
+
+      const listEl = $('esHistoryList');
+      if (!listEl) return;
+      if (!esHistoryItems.length) {
+        listEl.innerHTML = '<div class="empty-state"><strong>Chưa có bài tự luận nào được chấm</strong><span>Hãy tạo đề hoặc nhập câu hỏi ở trên, làm bài và bấm Chấm điểm để bắt đầu!</span></div>';
+        return;
+      }
+
+      const modeMap = { editor: 'Viết trực tiếp', file: 'Nộp file', image: 'Ảnh viết tay', hybrid: 'Viết + File' };
+      listEl.innerHTML = esHistoryItems.map((it) => {
+        const sc = Number(it.score) || 0;
+        const scCls = sc >= 8 ? '' : sc >= 5.5 ? 'mid' : 'low';
+        const dt = it.created_at ? new Date(String(it.created_at).replace(' ', 'T')).toLocaleDateString('vi-VN') : '';
+        return `
+          <div class="es-hist-item" data-esid="${it.id}">
+            <div class="es-hist-score mono ${scCls}">${sc.toFixed(1)}</div>
+            <div class="es-hist-info">
+              <strong>${esc(it.prompt.split('\n')[0])}</strong>
+              <div class="es-hist-meta">
+                ${it.subject_name ? `<span class="badge badge-essay">${esc(it.subject_name)}</span>` : ''}
+                <span class="badge badge-neutral">${esc(modeMap[it.submission_mode] || 'Tự luận')}</span>
+                ${it.file_name ? `<span>📎 ${esc(it.file_name)}</span>` : ''}
+                <span>${esc(dt)}</span>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex:none">
+              <button type="button" class="btn btn-ghost btn-xs" data-esview="${it.id}">Xem điểm</button>
+              <button type="button" class="btn btn-ghost btn-xs" data-esload="${it.id}">Làm lại</button>
+              <button type="button" class="btn btn-ghost btn-xs" data-esdel="${it.id}" title="Xóa">✕</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      listEl.querySelectorAll('[data-esview]').forEach((b) => {
+        b.onclick = () => {
+          const item = esHistoryItems.find((x) => x.id === Number(b.dataset.esview));
+          if (item) renderEssayGrade(item.grade, { engine: item.engine });
+        };
+      });
+      listEl.querySelectorAll('[data-esload]').forEach((b) => {
+        b.onclick = () => {
+          const item = esHistoryItems.find((x) => x.id === Number(b.dataset.esload));
+          if (!item) return;
+          if ($('esPrompt')) $('esPrompt').value = item.prompt || '';
+          if ($('esRubric')) $('esRubric').value = item.rubric || '';
+          if ($('esAnswer')) $('esAnswer').value = item.answer_text || '';
+          if (item.subject_id && $('esSubSel')) $('esSubSel').value = String(item.subject_id);
+          if (item.lesson_id && $('esLessonSel')) $('esLessonSel').value = String(item.lesson_id);
+          setEssayMode('editor');
+          updateEssayWordCount();
+          saveEssayDraft();
+          $('esAnswer')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          toast('Đã nạp lại đề và bài làm cũ — bạn có thể sửa và chấm lại!');
+        };
+      });
+      listEl.querySelectorAll('[data-esdel]').forEach((b) => {
+        b.onclick = async () => {
+          try {
+            await api(`essays/${b.dataset.esdel}`, { method: 'DELETE' });
+            toast('Đã xóa bài tự luận khỏi lịch sử.');
+            loadEssays();
+          } catch (err) {
+            toast('Lỗi xóa: ' + err.message, { tone: 'err' });
+          }
+        };
+      });
+    } catch (err) {
+      toast('Không tải được lịch sử tự luận: ' + err.message, { tone: 'err' });
+    }
+  }
 
   /* ---------------- Intro & Boot ---------------- */
   if (window.gsap && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
